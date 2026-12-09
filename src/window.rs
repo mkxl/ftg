@@ -11,12 +11,12 @@ use std::io::Error as IoError;
 use ulid::Ulid;
 
 macro_rules! execute {
-    ($self:expr, $buffer_map:expr, $config:expr, $method:ident $(, $args:expr)*) => {
+    ($self:expr, $buffer_map:expr, $config:expr, $($expr:tt)*) => {
         $self
             .tabs_view_state
             .active_view_mut($buffer_map, $config)?
             .as_mut()
-            .map(|view| view.$method($($args),*))
+            .map(|view| view.$($expr)*)
             .unit()
             .output_ok()
     };
@@ -81,18 +81,27 @@ impl Window {
     ) -> Output<(), AnyhowError> {
         match command {
             Command::Quit => Output::EndOk,
-            Command::MoveBackward => execute!(self, buffer_map, config, move_backward),
-            Command::MoveForward => execute!(self, buffer_map, config, move_forward),
-            Command::MoveUp => execute!(self, buffer_map, config, move_up),
-            Command::MoveDown => execute!(self, buffer_map, config, move_down),
-            Command::ScrollRight(count) => execute!(self, buffer_map, config, scroll_right, count),
-            Command::ScrollLeft(count) => execute!(self, buffer_map, config, scroll_left, count),
-            Command::ScrollUp(count) => execute!(self, buffer_map, config, scroll_up, count),
-            Command::ScrollDown(count) => execute!(self, buffer_map, config, scroll_down, count),
-            Command::Delete => execute!(self, buffer_map, config, delete),
+            Command::MoveBackward => execute!(self, buffer_map, config, move_backward()),
+            Command::MoveForward => execute!(self, buffer_map, config, move_forward()),
+            Command::MoveUp => execute!(self, buffer_map, config, move_up()),
+            Command::MoveDown => execute!(self, buffer_map, config, move_down()),
+            Command::ScrollRight(count) => {
+                execute!(self, buffer_map, config, scroll_view_state_mut().scroll_right(count))
+            }
+            Command::ScrollLeft(count) => {
+                execute!(self, buffer_map, config, scroll_view_state_mut().scroll_left(count))
+            }
+            Command::ScrollUp(count) => {
+                execute!(self, buffer_map, config, scroll_view_state_mut().scroll_up(count))
+            }
+            Command::ScrollDown(count) => {
+                execute!(self, buffer_map, config, scroll_view_state_mut().scroll_down(count))
+            }
+            Command::Delete => execute!(self, buffer_map, config, delete()),
             Command::ToggleStatusBar => self.window_render_state.toggle_status_bar().output_ok(),
             Command::ToggleGutter => self.window_render_state.toggle_gutter().output_ok(),
             Command::ToggleTabs => self.window_render_state.toggle_tabs().output_ok(),
+            Command::ToggleLogs => self.window_render_state.toggle_logs().output_ok(),
             Command::NextTab => self.tabs_view_state.cycle_next().output_ok(),
             Command::PrevTab => self.tabs_view_state.cycle_prev().output_ok(),
         }
@@ -166,7 +175,12 @@ impl Window {
         WindowCrosstermEvent::new(self.window_id, self.socket.recv().await)
     }
 
-    pub async fn on_tick_impl(&mut self, config: &Config, buffer_map: &mut BufferMap) -> Output<(), AnyhowError> {
+    pub async fn on_tick_impl(
+        &mut self,
+        config: &Config,
+        buffer_map: &mut BufferMap,
+        latest_logs: &[String],
+    ) -> Output<(), AnyhowError> {
         // TODO-9c5d7d
         if let Some(command) = self.key_map_state.on_tick(&config.key_map) {
             self.on_command(config, buffer_map, command.clone()).await?;
@@ -176,17 +190,23 @@ impl Window {
             .draw(
                 config,
                 buffer_map,
+                latest_logs,
                 self.tabs_view_state.ref_mut(),
                 self.terminal.ref_mut(),
             )?
-            .send_to(&mut self.socket)
+            .send_to(self.socket.ref_mut())
             .await?;
 
         ().output_ok()
     }
 
-    pub async fn on_tick(&mut self, config: &Config, buffer_map: &mut BufferMap) -> WindowOutput {
-        let output = self.on_tick_impl(config, buffer_map).await;
+    pub async fn on_tick(
+        &mut self,
+        config: &Config,
+        buffer_map: &mut BufferMap,
+        latest_logs: &[String],
+    ) -> WindowOutput {
+        let output = self.on_tick_impl(config, buffer_map, latest_logs).await;
 
         WindowOutput::new(self.window_id, output)
     }
