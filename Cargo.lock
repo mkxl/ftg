@@ -1433,9 +1433,9 @@ dependencies = [
 
 [[package]]
 name = "mkutils"
-version = "0.1.194"
+version = "0.1.198"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "de6be12f750c5045d7fbcc3e846d650db3b27a4517f4dcf5f784a0669c0bd326"
+checksum = "9893aac6ad022ec4ec5e8943f8e7527f05d68efc4d35681a6cadaf37234c6b90"
 dependencies = [
  "anyhow",
  "arrayvec",
@@ -1476,9 +1476,9 @@ dependencies = [
 
 [[package]]
 name = "mkutils-macros"
-version = "0.1.194"
+version = "0.1.198"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6becb7dbc902f7dfb77a5f23e1c9404c5e59ce684ad3618dc5b5efb680ff77c7"
+checksum = "853894e5813a27d42d251ffa014861e5e1601779ff7cc77f7579b3fe425a7089"
 dependencies = [
  "heck",
  "proc-macro2",
