@@ -4,7 +4,7 @@
 - Use the pinned nightly toolchain from `rust-toolchain.toml` (`nightly-2026-06-01`, edition 2024); do not assume stable Rust works.
 - Fast verification: `cargo fmt --check`, `cargo clippy --all-targets --all-features`, then `cargo test`.
 - There are currently no unit/integration tests (`cargo test` builds and runs the empty binary test harness); when adding tests, place them in separate test modules rather than inline alongside production modules.
-- Optional Nix entrypoint: `nix develop` provides the pinned Rust toolchain (via `oxalica/rust-overlay` from `rust-toolchain.toml`, no manual `sha256` needed; run `nix flake update rust-overlay` if bumping to a newer date not yet in `flake.lock`) plus `tokio-console`; `nix build` builds the crate via crane (pinned for [crossterm#1099](https://github.com/crossterm-rs/crossterm/pull/1099)).
+- Optional Nix entrypoint: `nix develop` provides the pinned Rust toolchain (via `github:mkxl/flake-rs` using `oxalica/rust-overlay` from `rust-toolchain.toml`, no manual `sha256` needed; run `nix flake update flake-rs` if bumping to a newer date not yet in `flake.lock`) plus `tokio-console`; `nix build` builds the crate via crane (pinned via `crane` input override for [crossterm#1099](https://github.com/crossterm-rs/crossterm/pull/1099)).
 
 ## Architecture
 - This is a single binary crate, not a workspace. `src/main.rs` only parses `CliArgs` and dispatches.
