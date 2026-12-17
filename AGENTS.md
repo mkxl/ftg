@@ -1,10 +1,10 @@
 # AGENTS.md
 
 ## Commands
-- Use the pinned nightly toolchain from `rust-toolchain.toml` (`nightly-2026-02-11`, edition 2024); do not assume stable Rust works.
+- Use the pinned nightly toolchain from `rust-toolchain.toml` (`nightly-2026-06-01`, edition 2024); do not assume stable Rust works.
 - Fast verification: `cargo fmt --check`, `cargo clippy --all-targets --all-features`, then `cargo test`.
-- There are currently no unit/integration tests; `cargo test` only builds and runs the empty binary test harness.
-- Optional Nix entrypoint: `nix develop` provides the pinned Rust toolchain plus `tokio-console`; `nix build` builds the crate via crane.
+- There are currently no unit/integration tests (`cargo test` builds and runs the empty binary test harness); when adding tests, place them in separate test modules rather than inline alongside production modules.
+- Optional Nix entrypoint: `nix develop` provides the pinned Rust toolchain (via `oxalica/rust-overlay` from `rust-toolchain.toml`, no manual `sha256` needed; run `nix flake update rust-overlay` if bumping to a newer date not yet in `flake.lock`) plus `tokio-console`; `nix build` builds the crate via crane (pinned for [crossterm#1099](https://github.com/crossterm-rs/crossterm/pull/1099)).
 
 ## Architecture
 - This is a single binary crate, not a workspace. `src/main.rs` only parses `CliArgs` and dispatches.
@@ -14,7 +14,7 @@
 - Runtime flow is `Server` -> `WindowMap`/`BufferMap` -> `Window` -> `ViewStateSet`/`View`; terminal redraw happens on a 15 ms tick in `Server::step`.
 
 ## Config And Commands
-- The built-in config is `src/default-config.yaml`, embedded with `include_str!`; update it with any config schema/key binding changes.
+- The built-in default config is defined as inline YAML via `indoc::indoc!` in `Config::try_default` (`src/config.rs`); update it with any config schema/key binding changes.
 - User config is loaded with `--config-file` and must deserialize into `Config` in `src/config.rs`.
 - Editor commands are serde-tagged as snake_case in `src/command.rs`; command enum changes must match YAML `binding.command` values.
 - Tracing is JSON when `--tracing-file` is supplied; `--tokio-console` is supported and the Nix dev shell includes `tokio-console`.
@@ -28,7 +28,7 @@
 - Existing code uses early-return `let ... else` for absent optional state and logs/drops recoverable per-window/per-file errors instead of crashing the server loop.
 
 ## Agent Maintenance
-- When a source change alters commands, architecture, config behavior, style conventions, or workflow constraints documented here, update `AGENTS.md` in the same change.
+- Every agent change must review `AGENTS.md` and update it in the same change whenever commands, tests, architecture, config behavior, style conventions, or workflow constraints change, keeping agent documentation in sync with the code.
 
 ## Code Constraints
 - `Cargo.toml` denies Rust warnings and denies Clippy `all`, `cargo`, `nursery`, and `pedantic`; expect new warnings to fail `cargo clippy`.

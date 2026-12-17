@@ -50,7 +50,6 @@ pub struct Server {
 impl Server {
     const CONTEXT_TOP_LEVEL: &str = "error in server top-level loop";
     const CONTEXT_NEW_VIEW: &str = "unable to create new view";
-    const DEFAULT_CONFIG_YAML_STR: &str = std::include_str!("default-config.yaml");
     const TICK_PERIOD_DURATION: Duration = Duration::from_millis(15);
 
     fn new(config_filepath: Option<&Path>) -> Result<Self, AnyhowError> {
@@ -93,15 +92,13 @@ impl Server {
     }
 
     fn get_config<P: AsRef<Path>>(config_filepath: Option<P>) -> Result<Config, AnyhowError> {
-        if let Some(config_filepath) = config_filepath {
-            config_filepath
-                .open()?
-                .buf_reader()
-                .to_value_from_yaml_reader::<Config>()?
-        } else {
-            Self::DEFAULT_CONFIG_YAML_STR.to_value_from_yaml_slice()?
-        }
-        .ok()
+        let Some(config_filepath) = config_filepath else { return Config::try_default() };
+        let config = config_filepath
+            .open()?
+            .buf_reader()
+            .to_value_from_yaml_reader::<Config>()?;
+
+        config.ok()
     }
 
     async fn initialize_buffer(buffer_id: Ulid, absolute_filepath: Utf8PathBuf) -> Result<Operation, AnyhowError> {

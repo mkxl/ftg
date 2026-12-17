@@ -2,42 +2,41 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
     flake-utils.url = "github:numtide/flake-utils";
-    fenix = {
-      url = "github:nix-community/fenix/monthly";
+    rust-overlay = {
+      url = "github:oxalica/rust-overlay";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    crane.url = "github:ipetkov/crane";
+    crane.url = "github:ipetkov/crane/2510f2c";  # TODO: [https://github.com/crossterm-rs/crossterm/pull/1099]
   };
   outputs =
     {
       self,
       crane,
-      fenix,
       flake-utils,
       nixpkgs,
+      rust-overlay,
     }:
     flake-utils.lib.eachDefaultSystem (
       system:
-      (
-        let
-          pkgs = nixpkgs.legacyPackages.${system};
-          rust-toolchain = fenix.packages.${system}.fromToolchainFile {
-            file = ./rust-toolchain.toml;
-            sha256 = "sha256-K8/aNzEwNFy5A+HIFCFhHbilHJezC3HqOc9YItLeZ7c=";
-          };
-          crane-lib = (crane.mkLib pkgs).overrideToolchain (pkgs: rust-toolchain);
-        in
-        {
-          packages.default = crane-lib.buildPackage {
-            src = crane-lib.cleanCargoSource ./.;
-          };
-          devShells.default = crane-lib.devShell {
-            nativeBuildInputs = [
-              pkgs.tokio-console
-            ];
-          };
-          formatter = pkgs.nixfmt;
-        }
-      )
+      let
+        rust-toolchain-overlay = import rust-overlay;
+        pkgs = import nixpkgs {
+          system = system;
+          overlays = [ rust-toolchain-overlay ];
+        };
+        get-rust-toolchain = pkgs: pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
+        crane-lib = (crane.mkLib pkgs).overrideToolchain get-rust-toolchain;
+      in
+      {
+        packages.default = crane-lib.buildPackage {
+          src = crane-lib.cleanCargoSource ./.;
+        };
+        devShells.default = crane-lib.devShell {
+          nativeBuildInputs = [
+            pkgs.tokio-console
+          ];
+        };
+        formatter = pkgs.nixfmt;
+      }
     );
 }

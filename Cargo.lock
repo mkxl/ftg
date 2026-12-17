@@ -788,6 +788,7 @@ dependencies = [
  "crossterm 0.29.0",
  "derive_more",
  "futures",
+ "indoc",
  "lits",
  "mkutils",
  "num",
