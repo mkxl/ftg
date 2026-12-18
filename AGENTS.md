@@ -14,9 +14,9 @@
 - Runtime flow is `Server` -> `WindowMap`/`BufferMap` -> `Window` -> `ViewStateSet`/`View`; terminal redraw happens on a 15 ms tick in `Server::step`.
 
 ## Config And Commands
-- The built-in default config is defined as inline YAML via `indoc::indoc!` in `Config::try_default` (`src/config.rs`); update it with any config schema/key binding changes.
-- User config is loaded with `--config-file` and must deserialize into `Config` in `src/config.rs`.
-- Editor commands are serde-tagged as snake_case in `src/command.rs`; command enum changes must match YAML `binding.command` values.
+- The built-in default config is defined inline with `serde_mkl::mkl!` in `Config::try_default` (`src/config.rs`); update it with any config schema/key binding changes.
+- User config is loaded with `--config-file` as MKL (`to_value_from_mkl_reader`) and must deserialize into `Config` in `src/config.rs`.
+- Editor commands are serde-tagged as snake_case in `src/command.rs`; command enum changes must match MKL `binding.command` values.
 - Tracing is JSON when `--tracing-file` is supplied; `--tokio-console` is supported and the Nix dev shell includes `tokio-console`.
 
 ## Style Guide

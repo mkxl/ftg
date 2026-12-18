@@ -788,13 +788,13 @@ dependencies = [
  "crossterm 0.29.0",
  "derive_more",
  "futures",
- "indoc",
  "lits",
  "mkutils",
  "num",
  "palette",
  "ratatui",
  "serde",
+ "serde-mkl",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -1434,9 +1434,9 @@ dependencies = [
 
 [[package]]
 name = "mkutils"
-version = "0.1.181"
+version = "0.1.204"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "68901253fb047f5057250a95ae7e1c7d2acfa06a85f9ae1447a6483c8c4a0ce4"
+checksum = "28780b98d6f100fd241b7256d42b0628f4fdcbe638905c0b1522344cf6bef23c"
 dependencies = [
  "anyhow",
  "arrayvec",
@@ -1456,6 +1456,7 @@ dependencies = [
  "ratatui",
  "rmp-serde",
  "serde",
+ "serde-mkl",
  "serde_json",
  "serde_yaml_ng",
  "shellexpand",
@@ -1477,9 +1478,9 @@ dependencies = [
 
 [[package]]
 name = "mkutils-macros"
-version = "0.1.181"
+version = "0.1.204"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c7d83e720f2ce412274a0e7d654a145640e0338580aa2e4e9552ffc0c4225fa4"
+checksum = "5d6c2355250eafd0e59b3cd86d8a00efa28e059e816344c5dafe7e29c4be033c"
 dependencies = [
  "heck",
  "proc-macro2",
@@ -2243,6 +2244,16 @@ checksum = "9a8e94ea7f378bd32cbbd37198a4a91436180c5bb472411e48b5ec2e2124ae9e"
 dependencies = [
  "serde_core",
  "serde_derive",
+]
+
+[[package]]
+name = "serde-mkl"
+version = "0.1.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e9d10deb7385c2ecf91390b6a04499d97bd4fb247cd386dd4439dbfc4f42995b"
+dependencies = [
+ "indexmap 2.14.0",
+ "serde",
 ]
 
 [[package]]

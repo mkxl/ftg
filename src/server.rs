@@ -96,7 +96,7 @@ impl Server {
         let config = config_filepath
             .open()?
             .buf_reader()
-            .to_value_from_yaml_reader::<Config>()?;
+            .to_value_from_mkl_reader::<Config>()?;
 
         config.ok()
     }
