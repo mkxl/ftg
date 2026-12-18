@@ -11,12 +11,12 @@ use std::io::Error as IoError;
 use ulid::Ulid;
 
 macro_rules! execute {
-    ($self:expr, $buffer_map:expr, $config:expr, $method:ident $(, $args:expr)*) => {
+    ($self:expr, $buffer_map:expr, $config:expr, $($expr:tt)*) => {
         $self
             .tabs_view_state
             .active_view_mut($buffer_map, $config)?
             .as_mut()
-            .map(|view| view.$method($($args),*))
+            .map(|view| view.$($expr)*)
             .unit()
             .output_ok()
     };
@@ -81,15 +81,23 @@ impl Window {
     ) -> Output<(), AnyhowError> {
         match command {
             Command::Quit => Output::EndOk,
-            Command::MoveBackward => execute!(self, buffer_map, config, move_backward),
-            Command::MoveForward => execute!(self, buffer_map, config, move_forward),
-            Command::MoveUp => execute!(self, buffer_map, config, move_up),
-            Command::MoveDown => execute!(self, buffer_map, config, move_down),
-            Command::ScrollRight(count) => execute!(self, buffer_map, config, scroll_right, count),
-            Command::ScrollLeft(count) => execute!(self, buffer_map, config, scroll_left, count),
-            Command::ScrollUp(count) => execute!(self, buffer_map, config, scroll_up, count),
-            Command::ScrollDown(count) => execute!(self, buffer_map, config, scroll_down, count),
-            Command::Delete => execute!(self, buffer_map, config, delete),
+            Command::MoveBackward => execute!(self, buffer_map, config, move_backward()),
+            Command::MoveForward => execute!(self, buffer_map, config, move_forward()),
+            Command::MoveUp => execute!(self, buffer_map, config, move_up()),
+            Command::MoveDown => execute!(self, buffer_map, config, move_down()),
+            Command::ScrollRight(count) => {
+                execute!(self, buffer_map, config, scroll_view_state_mut().scroll_right(count))
+            }
+            Command::ScrollLeft(count) => {
+                execute!(self, buffer_map, config, scroll_view_state_mut().scroll_left(count))
+            }
+            Command::ScrollUp(count) => {
+                execute!(self, buffer_map, config, scroll_view_state_mut().scroll_up(count))
+            }
+            Command::ScrollDown(count) => {
+                execute!(self, buffer_map, config, scroll_view_state_mut().scroll_down(count))
+            }
+            Command::Delete => execute!(self, buffer_map, config, delete()),
             Command::ToggleStatusBar => self.window_render_state.toggle_status_bar().output_ok(),
             Command::ToggleGutter => self.window_render_state.toggle_gutter().output_ok(),
             Command::ToggleTabs => self.window_render_state.toggle_tabs().output_ok(),
