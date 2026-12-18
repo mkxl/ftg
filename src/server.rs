@@ -1,34 +1,27 @@
 use crate::{
-    buffer::Buffer,
     buffer_map::BufferMap,
     config::Config,
+    task::{LoadBuffer, TaskOutput},
+    task_queue::TaskQueue,
     window::{Window, WindowCrosstermEvent, WindowOutput},
     window_map::WindowMap,
 };
 use anyhow::{Context, Error as AnyhowError};
 use camino::{Utf8Path, Utf8PathBuf};
 use clap::Args;
-use mkutils::{Output, PointU16, Rope, Screen, Socket, Utils};
+use mkutils::{Output, PointU16, Screen, Socket, Utils};
 use serde::{Deserialize, Serialize};
-use std::{future::Future, io::Error as IoError, path::Path, pin::Pin, time::Duration};
+use std::{io::Error as IoError, path::Path, time::Duration};
 use tokio::{
     net::{UnixListener, UnixStream, unix::SocketAddr},
-    sync::mpsc::{UnboundedReceiver, UnboundedSender},
-    task::{JoinError, JoinSet},
     time::Interval,
 };
 use ulid::Ulid;
 
-enum Operation {
-    InitializeBuffer { buffer_id: Ulid, rope: Rope },
-}
-
-type OperationFuture = Pin<Box<dyn 'static + Future<Output = Result<Operation, AnyhowError>> + Send + Sync>>;
-
 #[derive(Args, Default, Deserialize, Serialize)]
 pub struct Connect {
     #[arg(value_name = "path", value_parser = Utils::absolute_utf8_path_buf)]
-    absolute_paths: Vec<Utf8PathBuf>,
+    abs_paths: Vec<Utf8PathBuf>,
 
     #[arg(skip = Screen::size().unwrap())]
     size: PointU16,
@@ -40,11 +33,7 @@ pub struct Server {
     config: Config,
     buffer_map: BufferMap,
     window_map: WindowMap,
-    operation_future_sender: UnboundedSender<OperationFuture>,
-    operation_future_receiver: UnboundedReceiver<OperationFuture>,
-    operation_join_set: JoinSet<Result<Operation, AnyhowError>>,
-    operation_sender: UnboundedSender<Operation>,
-    operation_receiver: UnboundedReceiver<Operation>,
+    task_queue: TaskQueue,
 }
 
 impl Server {
@@ -58,20 +47,14 @@ impl Server {
         let buffer_map = BufferMap::new();
         let tick_interval = Self::TICK_PERIOD_DURATION.into_interval();
         let window_map = WindowMap::new();
-        let (operation_future_sender, operation_future_receiver) = tokio::sync::mpsc::unbounded_channel();
-        let operation_join_set = JoinSet::new();
-        let (operation_sender, operation_receiver) = tokio::sync::mpsc::unbounded_channel();
+        let task_queue = TaskQueue::new(config.max_concurrency);
         let server = Self {
             unix_listener,
             tick_interval,
             config,
             buffer_map,
             window_map,
-            operation_future_sender,
-            operation_future_receiver,
-            operation_join_set,
-            operation_sender,
-            operation_receiver,
+            task_queue,
         };
 
         server.ok()
@@ -101,20 +84,13 @@ impl Server {
         config.ok()
     }
 
-    async fn initialize_buffer(buffer_id: Ulid, absolute_filepath: Utf8PathBuf) -> Result<Operation, AnyhowError> {
-        let rope = Buffer::rope_from_filepath(&absolute_filepath).await?;
-        let operation = Operation::InitializeBuffer { buffer_id, rope };
+    async fn get_or_insert_buffer_from_filepath(&mut self, abs_filepath: &Utf8Path) -> Result<Ulid, AnyhowError> {
+        let (buffer_id, should_load_buffer) = self.buffer_map.get_or_insert_from_filepath(abs_filepath).await?;
 
-        operation.ok()
-    }
+        if should_load_buffer {
+            let load_buffer = LoadBuffer::new(buffer_id, abs_filepath.to_owned());
 
-    async fn get_or_insert_buffer_from_filepath(&mut self, absolute_filepath: &Utf8Path) -> Result<Ulid, AnyhowError> {
-        let (buffer_id, should_create_buffer) = self.buffer_map.get_or_insert_from_filepath(absolute_filepath).await?;
-
-        if should_create_buffer {
-            let operation_future = Self::initialize_buffer(buffer_id, absolute_filepath.to_owned());
-
-            self.operation_future_sender.send(operation_future.pin())?;
+            self.task_queue.push_task(load_buffer.into());
         }
 
         buffer_id.ok()
@@ -123,9 +99,9 @@ impl Server {
     async fn new_window(&mut self, socket: Socket, connect: Connect) -> Result<Window, IoError> {
         let mut window = Window::new(socket, connect.size, &self.config.key_map)?;
 
-        for absolute_path in connect.absolute_paths {
-            match self.get_or_insert_buffer_from_filepath(&absolute_path).await {
-                Ok(buffer_id) => window.push(buffer_id, absolute_path.some()),
+        for abs_path in connect.abs_paths {
+            match self.get_or_insert_buffer_from_filepath(&abs_path).await {
+                Ok(buffer_id) => window.push(buffer_id, abs_path.some()),
                 Err(error) => error.context(Self::CONTEXT_NEW_VIEW).log_error().mem_drop(),
             }
         }
@@ -192,25 +168,14 @@ impl Server {
             .for_each(|window_output| self.on_window_output(window_output));
     }
 
-    fn on_operation_future(&mut self, operation_future_opt: Option<OperationFuture>) -> Result<(), AnyhowError> {
-        self.operation_join_set
-            .spawn(operation_future_opt.check_next()?)
-            .unit()
-            .ok()
-    }
-
-    fn on_operation(
-        &self,
-        operation_res_res: Result<Result<Operation, AnyhowError>, JoinError>,
-    ) -> Result<(), AnyhowError> {
-        self.operation_sender.send(operation_res_res??)?.ok()
-    }
-
-    fn complete_operation(&mut self, operation_opt: Option<Operation>) -> Result<(), AnyhowError> {
-        match operation_opt.check_next()? {
-            Operation::InitializeBuffer { buffer_id, rope } => {
-                self.buffer_map.get_mut(&buffer_id).check_present()?.set_rope(rope).ok()
-            }
+    fn on_task_output(&mut self, task_output_res: Result<TaskOutput, AnyhowError>) -> Result<(), AnyhowError> {
+        match task_output_res? {
+            TaskOutput::BufferLoaded(buffer_loaded) => self
+                .buffer_map
+                .get_mut(&buffer_loaded.buffer_id)
+                .check_present()?
+                .set_rope(buffer_loaded.rope)
+                .ok(),
         }
     }
 
@@ -221,9 +186,7 @@ impl Server {
                 self.on_window_crossterm_event(window_crossterm_event).await
             },
             _instant = self.tick_interval.tick() => self.on_tick().await.ok(),
-            operation_future_opt = self.operation_future_receiver.recv(), if self.operation_join_set.len() < self.config.max_concurrency => self.on_operation_future(operation_future_opt),
-            operation_res_res = self.operation_join_set.join_next().wait_then_unwrap_or_pending() => self.on_operation(operation_res_res),
-            operation_opt = self.operation_receiver.recv() => self.complete_operation(operation_opt)
+            task_output_res = self.task_queue.get_next_task_output() => self.on_task_output(task_output_res)
         }
     }
 
