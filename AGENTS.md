@@ -12,6 +12,7 @@
 - The client starts a server automatically if `/tmp/ftg.socket` is not accepting connections, waits 25 ms, then connects.
 - The server always binds `/tmp/ftg.socket` and removes an existing socket path before binding.
 - Runtime flow is `Server` -> `WindowMap`/`BufferMap` -> `Window` -> `ViewStateSet`/`View`; terminal redraw happens on a 15 ms tick in `Server::step`.
+- Finite one-shot background work (such as buffer loading) is modeled as data-driven `Task` / `TaskOutput` enums wrapping payload structs (`LoadBuffer`, `BufferLoaded`) in `src/task.rs` and scheduled via `TaskQueue` in `src/task_queue.rs` (`push_task` / `get_next_task_output`, bounded by `config.max_concurrency` clamped to at least 1), with completed outputs applied on the main loop in `Server::on_task_output`.
 
 ## Config And Commands
 - The built-in default config is defined inline with `serde_mkl::mkl!` in `Config::try_default` (`src/config.rs`); update it with any config schema/key binding changes.
