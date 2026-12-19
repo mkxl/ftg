@@ -61,4 +61,14 @@ impl TaskQueue {
 
         task_output_res_res?
     }
+
+    #[cfg(test)]
+    pub fn num_running_tasks(&self) -> usize {
+        self.task_output_res_join_set.len()
+    }
+
+    #[cfg(test)]
+    pub fn num_pending_tasks(&self) -> usize {
+        self.tasks.len()
+    }
 }
