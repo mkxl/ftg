@@ -509,7 +509,7 @@ dependencies = [
 [[package]]
 name = "crossterm"
 version = "0.29.0"
-source = "git+https://github.com/crossterm-rs/crossterm?rev=4f08595#4f08595ef4477de2d504dcced24060ed9e3d582a"
+source = "git+https://github.com/crossterm-rs/crossterm?rev=e89f0c3#e89f0c3c773e51d9239bd9a8d602d82a36c9c80e"
 dependencies = [
  "bitflags 2.13.0",
  "crossterm_winapi",
