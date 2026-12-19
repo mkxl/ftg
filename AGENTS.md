@@ -18,7 +18,7 @@
 - The built-in default config is defined as inline MKL via `indoc::indoc!` in `Config::try_default` (`src/config.rs`) and parsed with `to_value_from_mkl_slice`; update it with any config schema/key binding changes.
 - User config is loaded with `--config-file` as MKL (`to_value_from_mkl_reader`) and must deserialize into `Config` in `src/config.rs`.
 - Editor commands are serde-tagged as snake_case in `src/command.rs`; command enum changes must match MKL `binding.command` values.
-- Tracing is JSON when `--tracing-file` is supplied; `--tokio-console` is supported and the Nix dev shell includes `tokio-console`.
+- Logging is configured via `LoggingArgs` (`--log-file`, `--tokio-console`, `--tokio-console-port`); JSON logging is enabled (defaulting to stderr in `serve` mode and a random temp file in embedded-server `connect` mode) and the Nix dev shell includes `tokio-console`.
 
 ## Style Guide
 - Follow the existing `mkutils::Utils` extension style for small conversions and control flow (`.ok()`, `.some()`, `.output_ok()`, `.check_present()?`, `.pipe_into(...)`) instead of spelling out obvious `Ok(...)`/`Some(...)` wrappers.
@@ -26,6 +26,7 @@
 - New collection/state holder types commonly expose `empty()` constructors; use `derive_more::Constructor` when the code needs a field-wise `new` constructor.
 - Prefer `const fn` for trivial accessors when possible; existing accessors return references directly rather than adding extra abstraction.
 - Match local import aliases such as `anyhow::Error as AnyhowError` and `std::io::Error as IoError`; avoid introducing inconsistent `Result` type aliases.
+- Use `camino::Utf8Path` / `camino::Utf8PathBuf` consistently for filesystem paths instead of `std::path::Path` / `PathBuf` (converting via `.as_std_path()` only at external API boundaries that require `&std::path::Path`).
 - Existing code uses early-return `let ... else` for absent optional state and logs/drops recoverable per-window/per-file errors instead of crashing the server loop.
 
 ## Agent Maintenance

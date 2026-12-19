@@ -45,7 +45,8 @@ pub struct ColorScheme {
 pub struct Theme {
     pub gutter_lighten: f32,
     pub gutter_padding: usize,
-    pub tabs_width_percentage: u16,
+    pub tabs_width_percentage: u8,
+    pub logs_view_percentage: u8,
 }
 
 #[derive(Deserialize)]
@@ -53,6 +54,7 @@ pub struct Config {
     pub color_scheme: ColorScheme,
     pub theme: Theme,
     pub key_map: KeyMap<Command>,
+    pub log_store_limit: usize,
     pub max_concurrency: usize,
 }
 
@@ -85,6 +87,7 @@ impl Config {
           gutter_lighten: 0.25
           gutter_padding: 3
           tabs_width_percentage: 25
+          logs_view_percentage: 75
 
         key_map:
           - keys: ["ctrl+q"]
@@ -121,10 +124,14 @@ impl Config {
             binding.command: "toggle_gutter"
           - keys: ["alt+t"]
             binding.command: "toggle_tabs"
+          - keys: ["alt+l"]
+            binding.command: "toggle_logs"
           - keys: ["alt+i"]
             binding.command: "prev_tab"
           - keys: ["alt+k"]
             binding.command: "next_tab"
+
+        log_store_limit: 1024
 
         max_concurrency: 64
     "##};

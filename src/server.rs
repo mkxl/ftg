@@ -1,5 +1,6 @@
 use crate::{
     buffer_map::BufferMap,
+    cli_args::LoggingArgs,
     config::Config,
     task::{LoadBuffer, TaskOutput},
     task_queue::TaskQueue,
@@ -9,9 +10,9 @@ use crate::{
 use anyhow::{Context, Error as AnyhowError};
 use camino::{Utf8Path, Utf8PathBuf};
 use clap::Args;
-use mkutils::{Output, PointU16, Screen, Socket, Utils};
+use mkutils::{LogStore, Output, PointU16, Screen, Socket, Utils};
 use serde::{Deserialize, Serialize};
-use std::{io::Error as IoError, path::Path, time::Duration};
+use std::{fs::File, io::Error as IoError, time::Duration};
 use tokio::{
     net::{UnixListener, UnixStream, unix::SocketAddr},
     time::Interval,
@@ -28,12 +29,14 @@ pub struct Connect {
 }
 
 pub struct Server {
+    log_store: LogStore,
     unix_listener: UnixListener,
     tick_interval: Interval,
     config: Config,
     buffer_map: BufferMap,
     window_map: WindowMap,
     task_queue: TaskQueue,
+    latest_logs: Vec<String>,
 }
 
 impl Server {
@@ -41,20 +44,28 @@ impl Server {
     const CONTEXT_NEW_VIEW: &str = "unable to create new view";
     const TICK_PERIOD_DURATION: Duration = Duration::from_millis(15);
 
-    fn new(config_filepath: Option<&Path>) -> Result<Self, AnyhowError> {
-        let unix_listener = Self::get_unix_listener()?;
+    fn new(
+        config_filepath: Option<&Utf8Path>,
+        logging_args: &LoggingArgs,
+        log_file: File,
+    ) -> Result<Self, AnyhowError> {
         let config = Self::get_config(config_filepath)?;
+        let log_store = logging_args.init_logging(log_file, config.log_store_limit);
+        let unix_listener = Self::get_unix_listener()?;
         let buffer_map = BufferMap::new();
         let tick_interval = Self::TICK_PERIOD_DURATION.into_interval();
         let window_map = WindowMap::new();
         let task_queue = TaskQueue::new(config.max_concurrency);
+        let latest_logs = Vec::new();
         let server = Self {
+            log_store,
             unix_listener,
             tick_interval,
             config,
             buffer_map,
             window_map,
             task_queue,
+            latest_logs,
         };
 
         server.ok()
@@ -74,7 +85,7 @@ impl Server {
         Utf8Path::new("/tmp/ftg.socket")
     }
 
-    fn get_config<P: AsRef<Path>>(config_filepath: Option<P>) -> Result<Config, AnyhowError> {
+    fn get_config(config_filepath: Option<&Utf8Path>) -> Result<Config, AnyhowError> {
         let Some(config_filepath) = config_filepath else { return Config::try_default() };
         let config = config_filepath
             .open()?
@@ -123,7 +134,7 @@ impl Server {
     fn close_window(&mut self, window_id: &Ulid, anyhow_res: Result<(), AnyhowError>) {
         self.window_map.remove(window_id);
 
-        mkutils::trace!(
+        mkutils::log!(
             level = anyhow_res.level(),
             status = %anyhow_res.status_display(),
             "terminated client"
@@ -160,12 +171,16 @@ impl Server {
         self.close_window(&window_output.window_id, anyhow_res);
     }
 
-    async fn on_tick(&mut self) {
+    async fn on_tick(&mut self) -> Result<(), AnyhowError> {
+        self.latest_logs = self.log_store.read().await?;
+
         self.window_map
-            .on_tick(&self.config, self.buffer_map.ref_mut())
+            .on_tick(&self.config, self.buffer_map.ref_mut(), &self.latest_logs)
             .await
             .into_iter()
             .for_each(|window_output| self.on_window_output(window_output));
+
+        ().ok()
     }
 
     fn on_task_output(&mut self, task_output_res: Result<TaskOutput, AnyhowError>) -> Result<(), AnyhowError> {
@@ -185,7 +200,7 @@ impl Server {
             window_crossterm_event = self.window_map.next_window_crossterm_event() => {
                 self.on_window_crossterm_event(window_crossterm_event).await
             },
-            _instant = self.tick_interval.tick() => self.on_tick().await.ok(),
+            _instant = self.tick_interval.tick() => self.on_tick().await?.ok(),
             task_output_res = self.task_queue.get_next_task_output() => self.on_task_output(task_output_res)
         }
     }
@@ -201,7 +216,11 @@ impl Server {
     }
 
     #[tracing::instrument(err)]
-    pub async fn serve(config_filepath: Option<&Utf8Path>) -> Result<(), AnyhowError> {
-        Self::new(config_filepath.map_as_ref())?.run().await.ok()
+    pub async fn serve(
+        config_filepath: Option<&Utf8Path>,
+        logging_args: &LoggingArgs,
+        log_file: File,
+    ) -> Result<(), AnyhowError> {
+        Self::new(config_filepath, logging_args, log_file)?.run().await.ok()
     }
 }
