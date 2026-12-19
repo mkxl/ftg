@@ -1,13 +1,18 @@
-use crate::server::{Connect, Server};
+use crate::{
+    cli_args::LoggingArgs,
+    server::{Connect, Server},
+};
 use anyhow::Error as AnyhowError;
-use camino::Utf8PathBuf;
+use camino::{Utf8Path, Utf8PathBuf};
 use crossterm::event::EventStream as CrosstermEventStream;
 use futures::{SinkExt, StreamExt};
 use mkutils::{Output, Screen, Socket, Utils};
 use std::{
+    fs::File,
     io::{Error as IoError, Write},
     time::Duration,
 };
+use ulid::Ulid;
 
 pub struct Client;
 
@@ -43,7 +48,18 @@ impl Client {
         Self::run(connect, Self::connect_to_socket().await?).await
     }
 
-    pub async fn connect(connect: Connect, config_filepath: Option<Utf8PathBuf>) -> Output<(), AnyhowError> {
+    fn create_tmp_log_file() -> Result<File, AnyhowError> {
+        std::format!("ftg-{ulid}.log", ulid = Ulid::new())
+            .join_path_to(Utf8PathBuf::tmp_dirpath()?)
+            .create()?
+            .ok()
+    }
+
+    pub async fn connect(
+        connect: Connect,
+        config_filepath: Option<&Utf8Path>,
+        logging_args: &LoggingArgs,
+    ) -> Output<(), AnyhowError> {
         // NOTE:
         // - try connecting to the socket and then running
         // - if that fails, launch the server, wait, connect, and then run
@@ -51,8 +67,10 @@ impl Client {
             return Self::run(connect, socket).await;
         }
 
+        let log_file = logging_args.get_log_file_or_else(Self::create_tmp_log_file)?;
+
         tokio::select! {
-            unit_res = Server::serve(config_filepath.as_deref()) => unit_res?.output_ok(),
+            unit_res = Server::serve(config_filepath, logging_args, log_file) => unit_res?.output_ok(),
             unit_output = Self::wait_then_connect_then_run(connect) => unit_output,
         }
     }

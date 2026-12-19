@@ -1434,9 +1434,9 @@ dependencies = [
 
 [[package]]
 name = "mkutils"
-version = "0.1.205"
+version = "0.1.209"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7776fe036d53651c87e368a9b4e7c541b957fbf184a040e16326ddc35b75176c"
+checksum = "5b4f79bcc156bad49631a658e440e18e35c2d95d277abb16aca8918676728243"
 dependencies = [
  "anyhow",
  "arrayvec",
@@ -1478,9 +1478,9 @@ dependencies = [
 
 [[package]]
 name = "mkutils-macros"
-version = "0.1.205"
+version = "0.1.209"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8c0ef81bb1866ae7fb1b2b757295ecd44dea566a138963e59d45c5d0b4bca1d2"
+checksum = "0d934fc0e4f9e3d10d1d7fd8c40db634e123fe0ff699892f94311d892810154a"
 dependencies = [
  "heck",
  "proc-macro2",
@@ -2754,13 +2754,14 @@ dependencies = [
 
 [[package]]
 name = "tokio-util"
-version = "0.7.18"
+version = "0.7.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9ae9cec805b01e8fc3fd2fe289f89149a9b66dd16786abd8b19cfa7b48cb0098"
+checksum = "e464cf451ba96ebfc6f9b6542f17ee8b8956e33f1e40d9690624e59d7a7f8a4b"
 dependencies = [
  "bytes",
  "futures-core",
  "futures-sink",
+ "libc",
  "pin-project-lite",
  "tokio",
 ]
