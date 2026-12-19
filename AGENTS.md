@@ -4,7 +4,7 @@
 - Use the pinned nightly toolchain from `rust-toolchain.toml` (`nightly-2026-06-01`, edition 2024); do not assume stable Rust works.
 - Fast verification: `cargo fmt --check`, `cargo clippy --all-targets --all-features`, then `cargo test`.
 - Unit tests live in separate test modules under `src/tests/` (rooted at `src/tests.rs` via `#[cfg(test)] mod tests;` in `src/main.rs`), rather than inline alongside production modules, and run via `cargo test`.
-- Optional Nix entrypoint: `nix develop` provides the pinned Rust toolchain (via `github:mkxl/flake-rs` using `oxalica/rust-overlay` from `rust-toolchain.toml`, no manual `sha256` needed; run `nix flake update flake-rs` if bumping to a newer date not yet in `flake.lock`) plus `tokio-console`; `nix build` builds the crate via crane (pinned via `crane` input override for [crossterm#1099](https://github.com/crossterm-rs/crossterm/pull/1099)).
+- Optional Nix entrypoint: `nix develop` provides the pinned Rust toolchain (via `github:mkxl/flake-rs` using `oxalica/rust-overlay` from `rust-toolchain.toml`, no manual `sha256` needed; run `nix flake update flake-rs` if bumping to a newer date not yet in `flake.lock`); `nix build` builds the crate via crane.
 
 ## Architecture
 - This is a single binary crate, not a workspace. `src/main.rs` only parses `CliArgs` and dispatches.
@@ -18,7 +18,7 @@
 - The built-in default config is defined as inline MKL via `indoc::indoc!` in `Config::try_default` (`src/config.rs`) and parsed with `to_value_from_mkl_slice`; update it with any config schema/key binding changes.
 - User config is loaded with `--config-file` as MKL (`to_value_from_mkl_reader`) and must deserialize into `Config` in `src/config.rs`.
 - Editor commands are serde-tagged as snake_case in `src/command.rs`; command enum changes must match MKL `binding.command` values.
-- Logging is configured via `LoggingArgs` (`--log-file`, `--tokio-console`, `--tokio-console-port`); JSON logging is enabled (defaulting to stderr in `serve` mode and a random temp file in embedded-server `connect` mode) and the Nix dev shell includes `tokio-console`.
+- Logging is configured via `LoggingArgs` (`--log-file`, `--tokio-console`, `--tokio-console-port`); JSON logging is enabled (defaulting to stderr in `serve` mode and a random temp file in embedded-server `connect` mode).
 
 ## Style Guide
 - Follow the existing `mkutils::Utils` extension style for small conversions and control flow (`.ok()`, `.some()`, `.output_ok()`, `.check_present()?`, `.pipe_into(...)`) instead of spelling out obvious `Ok(...)`/`Some(...)` wrappers.

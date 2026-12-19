@@ -44,6 +44,6 @@ unit_arg = { level = "allow", priority = 1 }
 option_if_let_else = { level = "allow", priority = 1 }
 
 [patch.crates-io]
-crossterm = { git = 'https://github.com/crossterm-rs/crossterm', rev = "4f08595" }
+crossterm = { git = 'https://github.com/crossterm-rs/crossterm', rev = "e89f0c3" }
 tree-sitter = { git = 'https://github.com/mkxl/tree-sitter', rev = "2f01405" }
 tree-sitter-highlight = { git = 'https://github.com/mkxl/tree-sitter', rev = "2f01405" }
