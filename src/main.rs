@@ -18,6 +18,9 @@ mod window;
 mod window_map;
 mod window_render_state;
 
+#[cfg(test)]
+mod tests;
+
 use crate::cli_args::CliArgs;
 use anyhow::Error as AnyhowError;
 use clap::Parser;
