@@ -12,10 +12,10 @@ use camino::{Utf8Path, Utf8PathBuf};
 use clap::Args;
 use mkutils::{LogStore, Output, PointU16, Screen, Socket, Utils};
 use serde::{Deserialize, Serialize};
-use std::{fs::File, io::Error as IoError, time::Duration};
+use std::{fs::File, io::Error as IoError, ops::BitOrAssign, time::Duration};
 use tokio::{
     net::{UnixListener, UnixStream, unix::SocketAddr},
-    time::Interval,
+    time::{Interval, MissedTickBehavior},
 };
 use ulid::Ulid;
 
@@ -53,7 +53,7 @@ impl Server {
         let log_store = logging_args.init_logging(log_file, config.log_store_limit);
         let unix_listener = Self::get_unix_listener()?;
         let buffer_map = BufferMap::new();
-        let tick_interval = Self::TICK_PERIOD_DURATION.into_interval();
+        let tick_interval = Self::tick_interval();
         let window_map = WindowMap::new();
         let task_queue = TaskQueue::new(config.max_concurrency);
         let latest_logs = Vec::new();
@@ -69,6 +69,14 @@ impl Server {
         };
 
         server.ok()
+    }
+
+    fn tick_interval() -> Interval {
+        let mut tick_interval = Self::TICK_PERIOD_DURATION.into_interval();
+
+        tick_interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
+
+        tick_interval
     }
 
     pub fn get_unix_listener() -> Result<UnixListener, AnyhowError> {
@@ -131,12 +139,12 @@ impl Server {
         ().ok()
     }
 
-    fn close_window(&mut self, window_id: &Ulid, anyhow_res: Result<(), AnyhowError>) {
+    fn close_window(&mut self, window_id: &Ulid, unit_res: Result<(), AnyhowError>) {
         self.window_map.remove(window_id);
 
         mkutils::log!(
-            level = anyhow_res.level(),
-            status = %anyhow_res.status_display(),
+            level = unit_res.level(),
+            status = %unit_res.status_display(),
             "terminated client"
         );
     }
@@ -145,40 +153,68 @@ impl Server {
         &mut self,
         window_crossterm_event: WindowCrosstermEvent,
     ) -> Result<(), AnyhowError> {
+        let mut should_redraw_all_windows = false;
         let window = self
             .window_map
             .get_mut(&window_crossterm_event.window_id)
             .check_present()?;
-        let anyhow_output = match window_crossterm_event.crossterm_event {
+        let unit_output = match window_crossterm_event.crossterm_event {
             Output::Ok(crossterm_event) => {
                 window
-                    .on_crossterm_event(&self.config, self.buffer_map.ref_mut(), crossterm_event)
+                    .on_crossterm_event(
+                        &self.config,
+                        self.buffer_map.ref_mut(),
+                        crossterm_event,
+                        should_redraw_all_windows.ref_mut(),
+                    )
                     .await
             }
             Output::EndOk => Output::EndOk,
             Output::EndErr(anyhow_error) => Output::EndErr(anyhow_error),
         };
-        let Some(anyhow_res) = anyhow_output.into_end() else { return ().ok() };
 
-        self.close_window(&window_crossterm_event.window_id, anyhow_res);
+        if should_redraw_all_windows {
+            self.window_map.request_redraw();
+        }
+
+        if let Some(unit_res) = unit_output.into_end() {
+            self.close_window(&window_crossterm_event.window_id, unit_res);
+        }
 
         ().ok()
     }
 
     fn on_window_output(&mut self, window_output: WindowOutput) {
-        let Some(anyhow_res) = window_output.output.into_end() else { return };
-
-        self.close_window(&window_output.window_id, anyhow_res);
+        if let Some(unit_res) = window_output.unit_output.into_end() {
+            self.close_window(&window_output.window_id, unit_res);
+        }
     }
 
     async fn on_tick(&mut self) -> Result<(), AnyhowError> {
-        self.latest_logs = self.log_store.read().await?;
+        if self.window_map.is_showing_logs() {
+            let latest_logs = self.log_store.read().await?;
 
-        self.window_map
+            if latest_logs != self.latest_logs {
+                self.latest_logs.assign(latest_logs);
+                self.window_map.request_redraw_for_logs();
+            }
+        }
+
+        let window_outputs = self
+            .window_map
             .on_tick(&self.config, self.buffer_map.ref_mut(), &self.latest_logs)
-            .await
-            .into_iter()
-            .for_each(|window_output| self.on_window_output(window_output));
+            .await;
+        let mut should_redraw_all_windows = false;
+
+        for window_output in window_outputs {
+            should_redraw_all_windows.bitor_assign(window_output.should_redraw_all_windows);
+
+            self.on_window_output(window_output);
+        }
+
+        if should_redraw_all_windows {
+            self.window_map.request_redraw();
+        }
 
         ().ok()
     }
@@ -189,9 +225,10 @@ impl Server {
                 .buffer_map
                 .get_mut(&buffer_loaded.buffer_id)
                 .check_present()?
-                .set_rope(buffer_loaded.rope)
-                .ok(),
+                .set_rope(buffer_loaded.rope),
         }
+
+        self.window_map.request_redraw().ok()
     }
 
     async fn step(&mut self) -> Result<(), AnyhowError> {

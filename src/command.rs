@@ -20,3 +20,16 @@ pub enum Command {
     NextTab,
     PrevTab,
 }
+
+impl Command {
+    pub const fn is_scroll(&self) -> bool {
+        matches!(
+            self,
+            Self::ScrollRight(_) | Self::ScrollLeft(_) | Self::ScrollUp(_) | Self::ScrollDown(_)
+        )
+    }
+
+    pub const fn is_delete(&self) -> bool {
+        matches!(self, Self::Delete)
+    }
+}
