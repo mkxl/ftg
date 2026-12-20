@@ -276,7 +276,6 @@ impl WindowRenderState {
 
         if title != self.latest_title {
             terminal.set_title(&title)?;
-
             self.latest_title.assign(title.into_owned());
         }
 

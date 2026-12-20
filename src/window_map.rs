@@ -38,10 +38,10 @@ impl WindowMap {
     }
 
     pub fn request_redraw_for_logs(&mut self) {
+        // NOTE: [Iterator::filter] borrows each item from [values_mut()], so the closure
+        // receives [&&mut Window] while [Window::is_showing_logs] takes [&Window]
         self.window_map
             .values_mut()
-            // NOTE: [Iterator::filter] on [values_mut()] passes [&&mut Window], which does not coerce to [fn(&Window)
-            // -> bool]
             .filter(|window| window.is_showing_logs())
             .for_each(Window::request_redraw);
     }

@@ -96,7 +96,7 @@ async fn mouse_move_does_not_invalidate_while_scroll_does() {
         )
         .await;
     assert!(!window.redraw_requested());
-    assert!(!window.has_redraw_deadline());
+    assert!(!window.has_scroll_bar_redraw_time());
 
     // Scroll inside the tabs area should request a redraw and schedule scrollbar expiry.
     let mouse_scroll = MouseEvent {
@@ -114,7 +114,7 @@ async fn mouse_move_does_not_invalidate_while_scroll_does() {
         )
         .await;
     assert!(window.redraw_requested());
-    assert!(window.has_redraw_deadline());
+    assert!(window.has_scroll_bar_redraw_time());
     assert!(!should_redraw_all_windows);
 }
 

@@ -37,8 +37,8 @@ pub struct WindowCrosstermEvent {
 pub struct WindowOutput {
     pub window_id: Ulid,
     pub unit_output: Output<(), AnyhowError>,
-    /// Shared buffer edits request a redraw for all windows because others may show the same buffer.
-    /// Scrolling only requests a redraw on the originating window and leaves this flag unset.
+    // NOTE: edits request a redraw for all windows because they may share the buffer;
+    // scrolling only redraws the originating window and leaves this flag unset
     pub should_redraw_all_windows: bool,
 }
 
@@ -52,7 +52,7 @@ pub struct Window {
     window_render_state: WindowRenderState,
     pending_terminal_size: Option<PointU16>,
     redraw_requested: bool,
-    redraw_deadline: Option<Instant>,
+    scroll_bar_redraw_time: Option<Instant>,
 }
 
 impl Window {
@@ -68,7 +68,7 @@ impl Window {
         let window_render_state = WindowRenderState::default();
         let pending_terminal_size = None;
         let redraw_requested = Self::INITIAL_REDRAW_REQUESTED;
-        let redraw_deadline = None;
+        let scroll_bar_redraw_time = None;
         let window = Self {
             window_id,
             socket,
@@ -79,7 +79,7 @@ impl Window {
             window_render_state,
             pending_terminal_size,
             redraw_requested,
-            redraw_deadline,
+            scroll_bar_redraw_time,
         };
 
         window.ok()
@@ -102,20 +102,16 @@ impl Window {
         self.redraw_requested.set_true();
     }
 
-    fn schedule_scroll_bar_expiry_redraw(&mut self) {
-        self.redraw_deadline = ViewState::RENDER_SCROLL_BARS_TIMEOUT.map(Duration::from_now);
-    }
-
-    fn redraw_deadline_elapsed(&self) -> bool {
-        self.redraw_deadline.is_some_and(Instant::has_happened)
+    fn defer_scroll_bar_redraw_time(&mut self) {
+        self.scroll_bar_redraw_time = ViewState::RENDER_SCROLL_BARS_TIMEOUT.map(Duration::from_now);
     }
 
     fn apply_pending_terminal_resize(&mut self) -> Result<(), IoError> {
-        let Some(size) = self.pending_terminal_size.take() else { return ().ok() };
+        let Some(pending_terminal_size) = self.pending_terminal_size.take() else { return ().ok() };
 
-        if self.terminal_size.into_pair() != size.into_pair() {
-            self.terminal.resize(size.x, size.y)?;
-            self.terminal_size.assign(size);
+        if self.terminal_size.into_pair() != pending_terminal_size.into_pair() {
+            self.terminal.resize(pending_terminal_size.x, pending_terminal_size.y)?;
+            self.terminal_size.assign(pending_terminal_size);
             self.request_redraw();
         }
 
@@ -130,7 +126,7 @@ impl Window {
         command: Command,
         should_redraw_all_windows: &mut bool,
     ) -> Output<(), AnyhowError> {
-        let should_schedule_scroll_bar_expiry_redraw = command.is_scroll();
+        let should_defer_scroll_bar_redraw_time = command.is_scroll();
 
         should_redraw_all_windows.bitor_assign(command.is_delete());
 
@@ -161,8 +157,8 @@ impl Window {
             Command::PrevTab => self.tabs_view_state.cycle_prev().output_ok(),
         };
 
-        if should_schedule_scroll_bar_expiry_redraw {
-            self.schedule_scroll_bar_expiry_redraw();
+        if should_defer_scroll_bar_redraw_time {
+            self.defer_scroll_bar_redraw_time();
         }
 
         unit_output
@@ -250,7 +246,7 @@ impl Window {
             CrosstermEvent::Mouse(mouse_event) => {
                 if self.on_mouse_event(mouse_event, buffer_map, config)? {
                     self.request_redraw();
-                    self.schedule_scroll_bar_expiry_redraw();
+                    self.defer_scroll_bar_redraw_time();
                 }
 
                 ().output_ok()
@@ -284,9 +280,9 @@ impl Window {
 
         self.apply_pending_terminal_resize()?;
 
-        let redraw_deadline_elapsed = self.redraw_deadline_elapsed();
+        let scroll_bar_redraw_time_has_happened = self.scroll_bar_redraw_time.is_some_and(Instant::has_happened);
 
-        if self.redraw_requested || redraw_deadline_elapsed {
+        if self.redraw_requested || scroll_bar_redraw_time_has_happened {
             let bytes = self.window_render_state.draw(
                 config,
                 buffer_map,
@@ -301,8 +297,8 @@ impl Window {
 
             self.redraw_requested.set_false();
 
-            if redraw_deadline_elapsed {
-                self.redraw_deadline.set_none();
+            if scroll_bar_redraw_time_has_happened {
+                self.scroll_bar_redraw_time.set_none();
             }
         }
 
@@ -334,7 +330,7 @@ impl Window {
     }
 
     #[cfg(test)]
-    pub const fn has_redraw_deadline(&self) -> bool {
-        self.redraw_deadline.is_some()
+    pub const fn has_scroll_bar_redraw_time(&self) -> bool {
+        self.scroll_bar_redraw_time.is_some()
     }
 }
