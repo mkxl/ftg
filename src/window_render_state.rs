@@ -17,7 +17,7 @@ use ratatui::{
     text::Text,
     widgets::{Clear, Paragraph},
 };
-use std::{borrow::Cow, ops::Div};
+use std::{borrow::Cow, ops::Div, time::Instant};
 
 #[derive(Default)]
 pub struct WindowAreaSet {
@@ -49,6 +49,8 @@ pub struct WindowRenderState {
     show_logs: bool,
 
     latest_window_area_set: WindowAreaSet,
+    latest_title: String,
+    scroll_bar_hide_time: Option<Instant>,
 }
 
 impl WindowRenderState {
@@ -62,19 +64,27 @@ impl WindowRenderState {
         &self.latest_window_area_set
     }
 
-    pub fn toggle_status_bar(&mut self) {
+    pub const fn is_showing_logs(&self) -> bool {
+        self.show_logs
+    }
+
+    pub const fn scroll_bar_hide_time(&self) -> Option<Instant> {
+        self.scroll_bar_hide_time
+    }
+
+    pub const fn toggle_status_bar(&mut self) {
         self.show_status_bar.toggle();
     }
 
-    pub fn toggle_gutter(&mut self) {
+    pub const fn toggle_gutter(&mut self) {
         self.show_gutter.toggle();
     }
 
-    pub fn toggle_tabs(&mut self) {
+    pub const fn toggle_tabs(&mut self) {
         self.show_tabs.toggle();
     }
 
-    pub fn toggle_logs(&mut self) {
+    pub const fn toggle_logs(&mut self) {
         self.show_logs.toggle();
     }
 
@@ -159,31 +169,39 @@ impl WindowRenderState {
         Paragraph::default().set_style(color_spec).render_to(frame, area);
     }
 
-    fn draw_window(&self, config: &Config, tabs_view_state: &mut TabsViewState, frame: &mut Frame) {
+    fn draw_window(&self, config: &Config, tabs_view_state: &mut TabsViewState, frame: &mut Frame) -> Option<Instant> {
         Self::draw_color_spec(config.color_scheme.main, frame, self.latest_window_area_set.background);
-        tabs_view_state
-            .get_tabs_view(config)
-            .render(frame, self.latest_window_area_set.tabs);
+
+        let mut tabs_view = tabs_view_state.get_tabs_view(config);
+        let tabs_scroll_bar_hide_time = tabs_view.render(frame, self.latest_window_area_set.tabs);
+
         Self::draw_color_spec(
             config.color_scheme.status_bar,
             frame,
             self.latest_window_area_set.status_bar,
         );
+
+        tabs_scroll_bar_hide_time
     }
 
-    fn get_gutter(config: &Config, view: &View) -> Paragraph<'static> {
+    fn get_gutter(config: &Config, view: &View, gutter_height: u16) -> Paragraph<'static> {
         let line_num_width = view.line_num_width();
         let gutter_fg_rgb = config.gutter_fg_rgb();
-
-        view.view_state()
-            .scroll_view_state()
-            .scroll_offset()
+        let scroll_offset = view.view_state().scroll_view_state().scroll_offset().y;
+        let num_lines_visible = view
+            .buffer()
+            .size()
             .y
+            .saturating_sub(scroll_offset)
+            .min(gutter_height.into());
+
+        let text = scroll_offset
             .incremented()
-            .range_from_len(view.buffer().size().y)
+            .range_from_len(num_lines_visible)
             .map(|line_num| Self::gutter_line_str(line_num, config, line_num_width).fg(gutter_fg_rgb))
-            .collect::<Text>()
-            .into_paragraph()
+            .collect::<Text>();
+
+        text.into_paragraph()
     }
 
     fn draw_view<'a>(
@@ -194,20 +212,26 @@ impl WindowRenderState {
         default_view: View<'a>,
         title: &mut Cow<'a, str>,
         frame: &mut Frame,
-    ) -> Result<(), AnyhowError> {
+    ) -> Result<Option<Instant>, AnyhowError> {
         let mut view = tabs_view_state
             .active_view_mut(buffer_map, config)?
             .unwrap_or(default_view);
         let view_area_set = self.get_view_area_set(config, &view, self.latest_window_area_set.view);
 
-        Self::get_gutter(config, &view).render_to(frame, view_area_set.gutter);
-        view.render(frame, view_area_set.buffer);
+        Self::get_gutter(config, &view, view_area_set.gutter.height).render_to(frame, view_area_set.gutter);
+
+        let view_scroll_bar_hide_time = view.render(frame, view_area_set.buffer);
+
         title.assign(view.into_view_state().title().to_cow_borrowed());
 
-        ().ok()
+        view_scroll_bar_hide_time.ok()
     }
 
     fn draw_logs(&self, config: &Config, latest_logs: &[String], frame: &mut Frame) {
+        if !self.is_showing_logs() {
+            return;
+        }
+
         Self::draw_color_spec(config.color_scheme.main, frame, self.latest_window_area_set.logs);
         latest_logs
             .pipe_into(Paragraph::new)
@@ -228,8 +252,16 @@ impl WindowRenderState {
     ) -> Result<(), AnyhowError> {
         self.latest_window_area_set = self.get_window_area_set(config, frame.area());
 
-        self.draw_window(config, tabs_view_state, frame);
-        self.draw_view(config, buffer_map, tabs_view_state, default_view, title, frame)?;
+        let tabs_scroll_bar_hide_time = self.draw_window(config, tabs_view_state, frame);
+        let view_scroll_bar_hide_time =
+            self.draw_view(config, buffer_map, tabs_view_state, default_view, title, frame)?;
+        self.scroll_bar_hide_time = match (tabs_scroll_bar_hide_time, view_scroll_bar_hide_time) {
+            (Some(tabs_scroll_bar_hide_time), Some(view_scroll_bar_hide_time)) => {
+                mkutils::min!(tabs_scroll_bar_hide_time, view_scroll_bar_hide_time).some()
+            }
+            _ => tabs_scroll_bar_hide_time.or(view_scroll_bar_hide_time),
+        };
+
         self.draw_logs(config, latest_logs, frame);
 
         ().ok()
@@ -248,20 +280,23 @@ impl WindowRenderState {
         let default_view = View::new(default_view_state.ref_mut(), default_buffer.ref_mut(), config);
         let mut title = Cow::<str>::default();
 
-        terminal
-            .draw(|frame| {
-                self.draw_impl(
-                    config,
-                    buffer_map,
-                    latest_logs,
-                    tabs_view_state,
-                    default_view,
-                    title.ref_mut(),
-                    frame,
-                )
-            })?
-            .set_title(title)?
-            .take_bytes()
-            .ok()
+        terminal.draw(|frame| {
+            self.draw_impl(
+                config,
+                buffer_map,
+                latest_logs,
+                tabs_view_state,
+                default_view,
+                title.ref_mut(),
+                frame,
+            )
+        })?;
+
+        if title != self.latest_title {
+            terminal.set_title(&title)?;
+            self.latest_title.assign(title.into_owned());
+        }
+
+        terminal.take_bytes().ok()
     }
 }

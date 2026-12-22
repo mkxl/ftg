@@ -52,6 +52,6 @@ impl ViewStateSet {
     }
 
     pub fn as_slice(&self) -> &[ViewState] {
-        self.view_states.as_ref().map(ActiveVec::as_slice).unwrap_or_default()
+        self.view_states.as_ref().map_or_default(ActiveVec::as_slice)
     }
 }

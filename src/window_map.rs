@@ -29,6 +29,23 @@ impl WindowMap {
         self.window_map.remove(window_id);
     }
 
+    pub fn is_showing_logs(&self) -> bool {
+        self.window_map.values().any(Window::is_showing_logs)
+    }
+
+    pub fn request_redraw(&mut self) {
+        self.window_map.values_mut().for_each(Window::request_redraw);
+    }
+
+    pub fn request_redraw_for_logs(&mut self) {
+        // NOTE: [Window::is_showing_logs] can't be used in [filter()]: it takes [&Window], but the item is borrowed
+        // as [&&mut Window]
+        self.window_map
+            .values_mut()
+            .filter(|window| window.is_showing_logs())
+            .for_each(Window::request_redraw);
+    }
+
     pub async fn next_window_crossterm_event(&mut self) -> WindowCrosstermEvent {
         self.window_map
             .values_mut()
