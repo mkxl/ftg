@@ -1,6 +1,6 @@
 use crate::{
-    buffer_map::BufferMap, command::Command, config::Config, tabs_view_state::TabsViewState, window::Window,
-    window_render_state::WindowRenderState,
+    buffer::Buffer, buffer_map::BufferMap, command::Command, config::Config, tabs_view_state::TabsViewState,
+    window::Window, window_render_state::WindowRenderState,
 };
 use camino::Utf8Path;
 use crossterm::event::{Event as CrosstermEvent, KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
@@ -18,6 +18,65 @@ fn make_window(screen_size: PointU16) -> (Window, Socket, Config) {
     let window = Window::new(server_stream.convert::<Socket>(), screen_size, &config.key_map).unwrap();
 
     (window, client_stream.convert::<Socket>(), config)
+}
+
+#[tokio::test]
+async fn gutter_scroll_reaches_end_of_multichunk_manifest_line() {
+    const WIDTH: u16 = 102;
+    const HEIGHT: u16 = 24;
+    // Preserve the original byte positions: line 17 spans two rope chunks after several short/empty lines.
+    let path = Utf8Path::new("tests/fixtures/gutter.toml");
+    let target_line = include_str!("../../tests/fixtures/gutter.toml")
+        .lines()
+        .nth(16)
+        .unwrap();
+    let (mut window, mut socket, config) = make_window(PointU16::new(WIDTH, HEIGHT));
+    let mut screen = vt100::Parser::new(HEIGHT.try_into().unwrap(), WIDTH.try_into().unwrap(), 0);
+    let mut buffers = BufferMap::new();
+    let (id, _) = buffers.get_or_insert_from_filepath(path).await.unwrap();
+    let rope = Buffer::rope_from_filepath(path).await.unwrap();
+    let key = |code, modifiers| CrosstermEvent::Key(KeyEvent::new(code, modifiers));
+    let wheel = |kind| {
+        CrosstermEvent::Mouse(MouseEvent {
+            kind,
+            column: 40,
+            row: 16,
+            modifiers: KeyModifiers::NONE,
+        })
+    };
+    let toggle = key(KeyCode::Char('g'), KeyModifiers::ALT);
+    let right = key(KeyCode::Right, KeyModifiers::SHIFT | KeyModifiers::ALT);
+    let gutter = "   17   ";
+
+    buffers.get_mut(&id).unwrap().set_rope(rope);
+    window.push(id, Some(path.to_owned()));
+    for (event, prefix, offset) in [
+        (key(KeyCode::Char('t'), KeyModifiers::ALT), gutter, 0),
+        (right.clone(), gutter, 5),
+        (wheel(MouseEventKind::ScrollLeft), gutter, 4),
+        (wheel(MouseEventKind::ScrollRight), gutter, 5),
+        (toggle.clone(), "", 0),
+        (toggle.clone(), gutter, 0),
+        (right, gutter, 5),
+        (toggle, "", 0),
+    ] {
+        let output = window
+            .on_crossterm_event(&config, &mut buffers, event.clone(), &mut false)
+            .await;
+        assert!(matches!(output, Output::Ok(())));
+        let tick = window.on_tick(&config, &mut buffers, &[]).await;
+        assert!(matches!(tick.unit_output, Output::Ok(())));
+        let Output::Ok(bytes) = timeout(RECV_TIMEOUT, socket.recv::<Vec<u8>>()).await.unwrap() else {
+            panic!("missing frame after {event:?}");
+        };
+        screen.process(&bytes);
+
+        let end = target_line.len().min(offset + usize::from(WIDTH) - prefix.len());
+        let expected = format!("{prefix}{}", &target_line[offset..end]);
+        let row = screen.screen().rows(0, WIDTH).nth(16).unwrap();
+
+        assert_eq!(row.trim_end(), expected.trim_end(), "{event:?}");
+    }
 }
 
 #[tokio::test]
