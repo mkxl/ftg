@@ -19,6 +19,9 @@ use tracing_subscriber::{
     registry::SpanRef,
 };
 
+// mkutils::LogStore captures formatted strings. A structured capture layer in mkutils could
+// retain the newest N event values and write the same values as JSON lines, replacing this store.
+// Pretty-printing those values belongs to the ftg logs view.
 pub type LogEvent = Arc<Value>;
 
 #[derive(Default)]
