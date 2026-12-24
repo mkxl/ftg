@@ -99,7 +99,25 @@ impl<'a> View<'a> {
     }
 
     pub fn line_num_width(&self) -> usize {
-        self.buffer.size().y.ilog10().incremented().cast_or_max()
+        self.buffer.content_size().y.ilog10().incremented().cast_or_max()
+    }
+
+    pub fn update_scroll_view_state(&mut self, buffer_area: Rect) {
+        let buffer_content_size = self.buffer.content_size();
+        let curr_buffer_area_size = buffer_area.as_size().convert::<PointUsize>();
+        let scroll_view_state = self.scroll_view_state_mut();
+        let prev_buffer_area_width = scroll_view_state.latest_scroll_view_area_size().x;
+
+        scroll_view_state.set_latest_sizes(buffer_content_size, curr_buffer_area_size);
+
+        // NOTE: reset the scroll time (so the scroll bar can appear) if the buffer content previously fit horizontally
+        // in the buffer area but no longer does
+        if buffer_content_size.x <= prev_buffer_area_width
+            && !buffer_area.is_empty()
+            && curr_buffer_area_size.x < buffer_content_size.x
+        {
+            scroll_view_state.reset_latest_scroll_time();
+        }
     }
 
     pub fn on_mouse_event(&mut self, mouse_event: MouseEvent) {

@@ -196,7 +196,7 @@ impl WindowRenderState {
         let scroll_offset_y = view.view_state().scroll_view_state().scroll_offset().y;
         let num_visible_lines = view
             .buffer()
-            .size()
+            .content_size()
             .y
             .saturating_sub(scroll_offset_y)
             .min(gutter_height.into());
@@ -223,6 +223,8 @@ impl WindowRenderState {
             .unwrap_or(default_view);
         let view_area_set = self.get_view_area_set(config, &view, self.latest_window_area_set.view);
 
+        // NOTE: update the vertical scroll offset before rendering the gutter and buffer as both depend on it
+        view.update_scroll_view_state(view_area_set.buffer);
         Self::get_gutter(config, &view, view_area_set.gutter.height).render_to(frame, view_area_set.gutter);
 
         let buffer_scroll_bar_hide_time = view.render(frame, view_area_set.buffer);

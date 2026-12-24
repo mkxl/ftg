@@ -21,15 +21,15 @@ impl ViewStateSet {
         buffer_map: &'a mut BufferMap,
         config: &'a Config,
     ) -> Result<Option<View<'a>>, AnyhowError> {
-        let Some(view_states) = &mut self.view_states else { return None.ok() };
+        let Some(view_states) = self.view_states.ref_mut() else { return None.ok() };
         let view_state = view_states.active_mut();
         let buffer = buffer_map.get_mut(&view_state.buffer_id()).check_present()?;
 
-        // NOTE-7d8ab9: see [latest-content-size-abb4a0]
-        view_state
-            .scroll_view_state_mut()
-            .set_latest_content_size(buffer.size());
-
+        // NOTE: the below is outdated due to [horizontal-scroll-4fe917]
+        // - NOTE-7d8ab9: see [latest-content-size-abb4a0]
+        // - view_state
+        // - .scroll_view_state_mut()
+        // - .set_latest_content_size(buffer.size());
         View::new(view_state, buffer, config).some().ok()
     }
 
