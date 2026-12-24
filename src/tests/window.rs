@@ -1,14 +1,16 @@
 use crate::{
-    buffer_map::BufferMap, command::Command, config::Config, tabs_view_state::TabsViewState, window::Window,
-    window_render_state::WindowRenderState,
+    buffer_map::BufferMap, command::Command, config::Config, latest_logs::LatestLogs, tabs_view_state::TabsViewState,
+    window::Window, window_map::WindowMap, window_render_state::WindowRenderState,
 };
 use camino::Utf8Path;
 use crossterm::event::{Event as CrosstermEvent, KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
 use mkutils::{
-    KeyBinding, KeyMapState, Output, PointU16, ScrollView, ScrollViewState, ScrollWhen, Socket, Terminal, Utils,
+    KeyBinding, KeyMapState, LogStore, Output, PointU16, ScrollView, ScrollViewState, ScrollWhen, Socket, Terminal,
+    Utils,
 };
-use std::time::Duration;
+use std::{io::Write, time::Duration};
 use tokio::{net::UnixStream, time::timeout};
+use tracing_subscriber::fmt::MakeWriter;
 
 const RECV_TIMEOUT: Duration = Duration::from_millis(50);
 
@@ -21,7 +23,84 @@ fn make_window(screen_size: PointU16) -> (Window, Socket, Config) {
 }
 
 #[tokio::test]
+async fn status_changes_invalidate_idle_window_with_closed_logs_panel() {
+    let (window, mut socket, config) = make_window(PointU16::new(12, 6));
+    let id = window.window_id();
+    let mut windows = WindowMap::new();
+    let mut buffers = BufferMap::new();
+    let store = LogStore::new(8);
+
+    windows.insert(window);
+    windows.on_tick(&config, &mut buffers).await;
+    let _initial_frame = timeout(RECV_TIMEOUT, socket.recv::<Vec<u8>>()).await.unwrap();
+
+    // The second wide character cannot fit in the last column.
+    writeln!(
+        store.make_writer(),
+        r#"{{"level":"WARN","fields":{{"message":"abc界語!"}}}}"#
+    )
+    .unwrap();
+    windows.refresh_logs(&store).await.unwrap();
+    assert!(windows.get_mut(&id).unwrap().should_be_redrawn());
+    windows.on_tick(&config, &mut buffers).await;
+    let Output::Ok(bytes) = timeout(RECV_TIMEOUT, socket.recv::<Vec<u8>>()).await.unwrap() else {
+        panic!("missing status update")
+    };
+    let text = String::from_utf8(bytes).unwrap();
+
+    assert!(text.contains("WARN:"), "{text:?}");
+    assert!(text.contains("abc界"), "{text:?}");
+    assert!(!text.contains('語'));
+    windows.refresh_logs(&store).await.unwrap();
+    assert!(!windows.get_mut(&id).unwrap().should_be_redrawn());
+
+    writeln!(
+        store.make_writer(),
+        r#"{{"level":"INFO","fields":{{"key_event":"F1"}}}}"#
+    )
+    .unwrap();
+    windows.refresh_logs(&store).await.unwrap();
+    assert!(!windows.get_mut(&id).unwrap().should_be_redrawn());
+}
+
+#[tokio::test]
+async fn hidden_log_consumers_skip_reads_and_open_panel_receives_diagnostics() {
+    let (mut window, _socket, config) = make_window(PointU16::new(40, 10));
+    let id = window.window_id();
+    let mut windows = WindowMap::new();
+    let mut buffers = BufferMap::new();
+    let store = LogStore::new(8);
+    let toggle = |key| CrosstermEvent::Key(KeyEvent::new(KeyCode::Char(key), KeyModifiers::ALT));
+    let mut shared = false;
+
+    window
+        .on_crossterm_event(&config, &mut buffers, toggle('s'), &mut shared)
+        .await;
+    assert!(!window.status_bar_is_visible());
+    windows.insert(window);
+    windows.on_tick(&config, &mut buffers).await;
+    // Reading from an inactive store would fail.
+    windows.refresh_logs(&LogStore::inactive()).await.unwrap();
+
+    windows
+        .get_mut(&id)
+        .unwrap()
+        .on_crossterm_event(&config, &mut buffers, toggle('l'), &mut shared)
+        .await;
+    windows.on_tick(&config, &mut buffers).await;
+    assert!(!windows.get_mut(&id).unwrap().should_be_redrawn());
+    writeln!(
+        store.make_writer(),
+        r#"{{"level":"INFO","fields":{{"key_event":"F1"}}}}"#
+    )
+    .unwrap();
+    windows.refresh_logs(&store).await.unwrap();
+    assert!(windows.get_mut(&id).unwrap().should_be_redrawn());
+}
+
+#[tokio::test]
 async fn coalesces_resize_burst_and_ignores_duplicate_resize() {
+    let logs = LatestLogs::default();
     let initial_size = PointU16::new(80, 24);
     let (mut window, mut client_socket, config) = make_window(initial_size);
     let mut buffer_map = BufferMap::new();
@@ -29,7 +108,7 @@ async fn coalesces_resize_burst_and_ignores_duplicate_resize() {
 
     assert!(window.should_be_redrawn());
 
-    window.on_tick(&config, &mut buffer_map, &[]).await;
+    window.on_tick(&config, &mut buffer_map, &logs).await;
     assert!(!window.should_be_redrawn());
     assert!(matches!(
         timeout(RECV_TIMEOUT, client_socket.recv::<Vec<u8>>()).await.unwrap(),
@@ -45,7 +124,7 @@ async fn coalesces_resize_burst_and_ignores_duplicate_resize() {
             should_redraw_all_windows.ref_mut(),
         )
         .await;
-    window.on_tick(&config, &mut buffer_map, &[]).await;
+    window.on_tick(&config, &mut buffer_map, &logs).await;
     assert!(!window.should_be_redrawn());
     assert_eq!(window.terminal_size(), initial_size);
     assert!(timeout(RECV_TIMEOUT, client_socket.recv::<Vec<u8>>()).await.is_err());
@@ -62,7 +141,7 @@ async fn coalesces_resize_burst_and_ignores_duplicate_resize() {
             .await;
     }
 
-    window.on_tick(&config, &mut buffer_map, &[]).await;
+    window.on_tick(&config, &mut buffer_map, &logs).await;
     assert_eq!(window.terminal_size(), PointU16::new(90, 28));
     assert!(!window.should_be_redrawn());
     assert!(matches!(
@@ -74,11 +153,12 @@ async fn coalesces_resize_burst_and_ignores_duplicate_resize() {
 
 #[tokio::test]
 async fn mouse_move_does_not_invalidate_while_scroll_does() {
+    let logs = LatestLogs::default();
     let (mut window, mut client_socket, config) = make_window(PointU16::new(80, 24));
     let mut buffer_map = BufferMap::new();
     let mut should_redraw_all_windows = false;
 
-    window.on_tick(&config, &mut buffer_map, &[]).await;
+    window.on_tick(&config, &mut buffer_map, &logs).await;
     let _initial_frame = timeout(RECV_TIMEOUT, client_socket.recv::<Vec<u8>>()).await.unwrap();
     assert!(!window.should_be_redrawn());
 
@@ -116,12 +196,13 @@ async fn mouse_move_does_not_invalidate_while_scroll_does() {
         .await;
     assert!(window.should_be_redrawn());
     assert!(!should_redraw_all_windows);
-    window.on_tick(&config, &mut buffer_map, &[]).await;
+    window.on_tick(&config, &mut buffer_map, &logs).await;
     assert!(window.scroll_bar_hide_time().is_none());
 }
 
 #[tokio::test]
 async fn key_handlers_mark_local_and_shared_redraws() {
+    let logs = LatestLogs::default();
     let (mut window, _client_socket, config) = make_window(PointU16::new(80, 24));
     let mut buffer_map = BufferMap::new();
     let (buffer_id, _) = buffer_map
@@ -137,7 +218,7 @@ async fn key_handlers_mark_local_and_shared_redraws() {
         (KeyCode::Char('x'), true, true),
         (KeyCode::Backspace, true, true),
     ] {
-        let tick = window.on_tick(&config, &mut buffer_map, &[]).await;
+        let tick = window.on_tick(&config, &mut buffer_map, &logs).await;
         assert!(matches!(tick.unit_output, Output::Ok(())));
         assert!(!window.should_be_redrawn());
 
@@ -155,6 +236,7 @@ async fn key_handlers_mark_local_and_shared_redraws() {
 
 #[tokio::test]
 async fn timed_key_command_redraws_without_another_input_event() {
+    let logs = LatestLogs::default();
     let mut config = Config::try_default().unwrap();
     let prefix = KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE);
     let (server_stream, client_stream) = UnixStream::pair().unwrap();
@@ -175,7 +257,7 @@ async fn timed_key_command_redraws_without_another_input_event() {
 
     let mut window = Window::new(server_stream.into(), PointU16::new(80, 24), &config.key_map).unwrap();
 
-    window.on_tick(&config, &mut buffer_map, &[]).await;
+    window.on_tick(&config, &mut buffer_map, &logs).await;
     let _initial_frame = timeout(RECV_TIMEOUT, client_socket.recv::<Vec<u8>>()).await.unwrap();
     window
         .on_crossterm_event(&config, &mut buffer_map, CrosstermEvent::Key(prefix), &mut shared)
@@ -185,7 +267,7 @@ async fn timed_key_command_redraws_without_another_input_event() {
 
     tokio::time::sleep(KeyMapState::<Command>::DEFAULT_RESET_PERIOD).await;
 
-    let tick = window.on_tick(&config, &mut buffer_map, &[]).await;
+    let tick = window.on_tick(&config, &mut buffer_map, &logs).await;
     assert!(matches!(tick.unit_output, Output::Ok(())));
     assert!(!tick.all_windows_should_be_redrawn);
     assert!(window.logs_view_is_visible());
@@ -197,6 +279,7 @@ async fn timed_key_command_redraws_without_another_input_event() {
 
 #[tokio::test]
 async fn redraw_tracks_editor_and_tabs_scrollbar_expiry_independently() {
+    let logs = LatestLogs::default();
     let config = Config::try_default().unwrap();
     let mut buffer_map = BufferMap::new();
     let (buffer_id, _) = buffer_map
@@ -231,25 +314,26 @@ async fn redraw_tracks_editor_and_tabs_scrollbar_expiry_independently() {
     let mut render_state = WindowRenderState::default();
 
     render_state
-        .draw(&config, &mut buffer_map, &[], &mut tabs, &mut terminal)
+        .draw(&config, &mut buffer_map, &logs, &mut tabs, &mut terminal)
         .unwrap();
     assert_eq!(render_state.scroll_bar_hide_time(), Some(editor_scroll_bar_hide_time));
 
     tokio::time::sleep_until(editor_scroll_bar_hide_time.into()).await;
     render_state
-        .draw(&config, &mut buffer_map, &[], &mut tabs, &mut terminal)
+        .draw(&config, &mut buffer_map, &logs, &mut tabs, &mut terminal)
         .unwrap();
     assert_eq!(render_state.scroll_bar_hide_time(), Some(tabs_scroll_bar_hide_time));
 
     render_state.toggle_tabs();
     render_state
-        .draw(&config, &mut buffer_map, &[], &mut tabs, &mut terminal)
+        .draw(&config, &mut buffer_map, &logs, &mut tabs, &mut terminal)
         .unwrap();
     assert_eq!(render_state.scroll_bar_hide_time(), None);
 }
 
 #[test]
 fn unchanged_draw_skips_redundant_title() {
+    let logs = LatestLogs::default();
     let config = Config::try_default().unwrap();
     let mut buffer_map = BufferMap::new();
     let mut tabs_view_state = TabsViewState::new();
@@ -257,10 +341,10 @@ fn unchanged_draw_skips_redundant_title() {
     let mut terminal = Terminal::new(PointU16::new(80, 24), false).unwrap();
 
     let first_bytes = render_state
-        .draw(&config, &mut buffer_map, &[], &mut tabs_view_state, &mut terminal)
+        .draw(&config, &mut buffer_map, &logs, &mut tabs_view_state, &mut terminal)
         .unwrap();
     let second_bytes = render_state
-        .draw(&config, &mut buffer_map, &[], &mut tabs_view_state, &mut terminal)
+        .draw(&config, &mut buffer_map, &logs, &mut tabs_view_state, &mut terminal)
         .unwrap();
 
     let first_text = String::from_utf8_lossy(&first_bytes);

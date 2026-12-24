@@ -2,6 +2,7 @@ use crate::{
     buffer::Buffer,
     buffer_map::BufferMap,
     config::{ColorSpec, Config},
+    latest_logs::LatestLogs,
     tabs_view_state::TabsViewState,
     ui::Ui,
     view::View,
@@ -75,6 +76,10 @@ impl WindowRenderState {
 
     pub const fn logs_view_is_visible(&self) -> bool {
         self.show_logs
+    }
+
+    pub const fn status_bar_is_visible(&self) -> bool {
+        self.show_status_bar
     }
 
     pub const fn toggle_status_bar(&mut self) {
@@ -174,18 +179,22 @@ impl WindowRenderState {
         Paragraph::default().set_style(color_spec).render_to(frame, area);
     }
 
-    fn draw_window(&self, config: &Config, tabs_view_state: &mut TabsViewState, frame: &mut Frame) -> Option<Instant> {
+    fn draw_window(
+        &self,
+        config: &Config,
+        tabs_view_state: &mut TabsViewState,
+        status: &str,
+        frame: &mut Frame,
+    ) -> Option<Instant> {
         Self::draw_color_spec(config.color_scheme.main, frame, self.latest_window_area_set.background);
 
         let tabs_view_scroll_bar_hide_time = tabs_view_state
             .get_tabs_view(config)
             .render(frame, self.latest_window_area_set.tabs);
 
-        Self::draw_color_spec(
-            config.color_scheme.status_bar,
-            frame,
-            self.latest_window_area_set.status_bar,
-        );
+        Paragraph::new(status)
+            .set_style(config.color_scheme.status_bar)
+            .render_to(frame, self.latest_window_area_set.status_bar);
 
         tabs_view_scroll_bar_hide_time
     }
@@ -249,7 +258,7 @@ impl WindowRenderState {
         &mut self,
         config: &'a Config,
         buffer_map: &'a mut BufferMap,
-        latest_logs: &[String],
+        latest_logs: &LatestLogs,
         tabs_view_state: &'a mut TabsViewState,
         default_view: View<'a>,
         title: &mut Cow<'a, str>,
@@ -257,7 +266,7 @@ impl WindowRenderState {
     ) -> Result<(), AnyhowError> {
         self.latest_window_area_set = self.get_window_area_set(config, frame.area());
 
-        let tabs_view_scroll_bar_hide_time = self.draw_window(config, tabs_view_state, frame);
+        let tabs_view_scroll_bar_hide_time = self.draw_window(config, tabs_view_state, &latest_logs.status, frame);
         let buffer_scroll_bar_hide_time =
             self.draw_view(config, buffer_map, tabs_view_state, default_view, title, frame)?;
 
@@ -269,7 +278,7 @@ impl WindowRenderState {
             tabs_view_scroll_bar_hide_time.or(buffer_scroll_bar_hide_time)
         };
 
-        self.draw_logs_view(config, latest_logs, frame);
+        self.draw_logs_view(config, &latest_logs.entries, frame);
 
         ().ok()
     }
@@ -278,7 +287,7 @@ impl WindowRenderState {
         &mut self,
         config: &Config,
         buffer_map: &mut BufferMap,
-        latest_logs: &[String],
+        latest_logs: &LatestLogs,
         tabs_view_state: &mut TabsViewState,
         terminal: &mut Terminal,
     ) -> Result<Vec<u8>, AnyhowError> {

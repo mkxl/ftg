@@ -12,7 +12,12 @@ use camino::{Utf8Path, Utf8PathBuf};
 use clap::Args;
 use mkutils::{LogStore, Output, PointU16, Screen, Socket, Utils};
 use serde::{Deserialize, Serialize};
-use std::{fs::File, io::Error as IoError, ops::BitOrAssign, time::Duration};
+use std::{
+    fs::File,
+    io::Error as IoError,
+    ops::BitOrAssign,
+    time::{Duration, Instant},
+};
 use tokio::{
     net::{UnixListener, UnixStream, unix::SocketAddr},
     time::{Interval, MissedTickBehavior},
@@ -36,13 +41,14 @@ pub struct Server {
     buffer_map: BufferMap,
     window_map: WindowMap,
     task_queue: TaskQueue,
-    latest_logs: Vec<String>,
+    next_log_refresh: Instant,
 }
 
 impl Server {
     const CONTEXT_TOP_LEVEL: &str = "error in server top-level loop";
     const CONTEXT_NEW_VIEW: &str = "unable to create new view";
     const TICK_PERIOD_DURATION: Duration = Duration::from_millis(15);
+    const LOG_REFRESH_PERIOD: Duration = Duration::from_millis(100);
 
     fn new(
         config_filepath: Option<&Utf8Path>,
@@ -56,7 +62,7 @@ impl Server {
         let tick_interval = Self::get_tick_interval();
         let window_map = WindowMap::new();
         let task_queue = TaskQueue::new(config.max_concurrency);
-        let latest_logs = Vec::new();
+        let next_log_refresh = Instant::now();
         let server = Self {
             log_store,
             unix_listener,
@@ -65,7 +71,7 @@ impl Server {
             buffer_map,
             window_map,
             task_queue,
-            latest_logs,
+            next_log_refresh,
         };
 
         server.ok()
@@ -191,14 +197,12 @@ impl Server {
     }
 
     async fn on_tick(&mut self) -> Result<(), AnyhowError> {
-        if self.window_map.any_logs_view_is_visible() && self.latest_logs.update(self.log_store.read().await?) {
-            self.window_map.mark_all_windows_with_logs_should_be_redrawn();
+        if self.next_log_refresh.has_happened() {
+            self.next_log_refresh = Instant::now() + Self::LOG_REFRESH_PERIOD;
+            self.window_map.refresh_logs(&self.log_store).await?;
         }
 
-        let window_outputs = self
-            .window_map
-            .on_tick(&self.config, self.buffer_map.ref_mut(), &self.latest_logs)
-            .await;
+        let window_outputs = self.window_map.on_tick(&self.config, self.buffer_map.ref_mut()).await;
         let mut all_windows_should_be_redrawn = false;
 
         for window_output in window_outputs {
