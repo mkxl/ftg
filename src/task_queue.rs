@@ -68,7 +68,7 @@ impl TaskQueue {
     }
 
     #[cfg(test)]
-    pub fn num_pending_tasks(&self) -> usize {
+    pub const fn num_pending_tasks(&self) -> usize {
         self.tasks.len()
     }
 }

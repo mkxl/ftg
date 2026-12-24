@@ -1,6 +1,7 @@
+use derive_more::IsVariant;
 use serde::Deserialize;
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, IsVariant)]
 #[serde(tag = "command", content = "args", rename_all = "snake_case")]
 pub enum Command {
     Quit,
