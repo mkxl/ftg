@@ -109,6 +109,8 @@ impl<'a> View<'a> {
         let mut atoms = self.buffer.rope().atoms_at_line(row);
 
         // Horizontal scrolling skips graphemes; the mouse counts terminal cells from there.
+        // Rope::index_from_point expects grapheme columns. A mkutils cell-to-index helper should
+        // accept the rendering width policy and map either cell of a wide grapheme to its start.
         atoms.advance_within_line(scroll_offset.x).into_ok_err();
 
         for atom in atoms.line().take(buffer_area.width.into()) {
