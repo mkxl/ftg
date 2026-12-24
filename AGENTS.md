@@ -26,6 +26,7 @@
 - The built-in default config is defined as inline MKL via `indoc::indoc!` in `Config::try_default` (`src/config.rs`) and parsed with `to_value_from_mkl_slice`; update it with any config schema/key binding changes.
 - User config is loaded with `--config-file` as MKL (`to_value_from_mkl_reader`) and must deserialize into `Config` in `src/config.rs`.
 - Editor commands are serde-tagged as snake_case in `src/command.rs`; command enum changes must match MKL `binding.command` values.
+- `extend_backward` (Shift+Left) and `extend_forward` (Shift+Right) move each active region's head by one extended grapheme, retaining its anchor. Region edit ranges are half-open; touching regions normalize through `IntervalSet`.
 - Logging is configured via `LoggingArgs` (`--log-file`, `--tokio-console`, `--tokio-console-port`); JSON logging is enabled (defaulting to stderr in `serve` mode and a random temp file in embedded-server `connect` mode).
 
 ## Style Guide

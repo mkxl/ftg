@@ -130,6 +130,8 @@ impl Window {
             Command::MoveForward => execute!(self, buffer_map, config, move_forward()),
             Command::MoveUp => execute!(self, buffer_map, config, move_up()),
             Command::MoveDown => execute!(self, buffer_map, config, move_down()),
+            Command::ExtendBackward => execute!(self, buffer_map, config, extend_selection(-1)),
+            Command::ExtendForward => execute!(self, buffer_map, config, extend_selection(1)),
             Command::ScrollRight(count) => {
                 execute!(self, buffer_map, config, scroll_view_state_mut().scroll_right(count))
             }

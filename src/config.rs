@@ -96,6 +96,10 @@ impl Config {
             binding.command: "move_backward"
           - keys: ["right"]
             binding.command: "move_forward"
+          - keys: ["shift+left"]
+            binding.command: "extend_backward"
+          - keys: ["shift+right"]
+            binding.command: "extend_forward"
           - keys: ["up"]
             binding.command: "move_up"
           - keys: ["down"]

@@ -27,22 +27,24 @@ impl Selection {
         selection.some()
     }
 
-    pub fn contains_point(&self, point: usize) -> bool {
-        self.regions.is_touching_or_contains(&point)
-    }
-
     pub fn insert(&mut self, region: Region) -> &mut Self {
         self.regions.insert(region);
 
         self
     }
 
-    pub fn translate(&mut self, count: isize) {
+    fn map_regions(&mut self, map: impl Fn(Region) -> Region) {
         for region in self.regions.mem_take() {
-            let translated_region = region.translated(count);
-
-            self.insert(translated_region);
+            self.insert(map(region));
         }
+    }
+
+    pub fn translate(&mut self, count: isize) {
+        self.map_regions(|region| region.translated(count));
+    }
+
+    pub fn extend(&mut self, count: isize, document_end: usize) {
+        self.map_regions(|region| region.extended(count, document_end));
     }
 
     pub fn regions(&self) -> impl DoubleEndedIterator<Item = &Region> {

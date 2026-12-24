@@ -213,6 +213,44 @@ async fn key_handlers_mark_local_and_shared_redraws() {
 }
 
 #[tokio::test]
+async fn shifted_arrows_select_unicode_graphemes_across_lines() {
+    let (mut window, _client_socket, config) = make_window(PointU16::new(80, 24));
+    let mut buffer_map = BufferMap::new();
+    let (buffer_id, _) = buffer_map
+        .get_or_insert_from_filepath(Utf8Path::new("Cargo.toml"))
+        .await
+        .unwrap();
+
+    buffer_map
+        .get_mut(&buffer_id)
+        .unwrap()
+        .set_rope("Xe\u{301}\r\n👩‍💻Y".into());
+    window.push(buffer_id, None);
+
+    // Anchor after X, extend past EOF, then shrink to the combining grapheme and CRLF.
+    for (code, modifiers, count) in [
+        (KeyCode::Right, KeyModifiers::NONE, 1),
+        (KeyCode::Right, KeyModifiers::SHIFT, 5),
+        (KeyCode::Left, KeyModifiers::SHIFT, 2),
+        (KeyCode::Backspace, KeyModifiers::NONE, 1),
+    ] {
+        let key = KeyEvent::new(code, modifiers);
+
+        for _ in 0..count {
+            let mut shared = false;
+            let output = window
+                .on_crossterm_event(&config, &mut buffer_map, CrosstermEvent::Key(key), &mut shared)
+                .await;
+
+            assert!(matches!(output, Output::Ok(())));
+            assert_eq!(shared, code == KeyCode::Backspace);
+        }
+    }
+
+    assert_eq!(buffer_map.get(&buffer_id).unwrap().rope().to_string(), "X👩‍💻Y");
+}
+
+#[tokio::test]
 async fn timed_key_command_redraws_without_another_input_event() {
     let mut config = Config::try_default().unwrap();
     let prefix = KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE);

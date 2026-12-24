@@ -41,6 +41,15 @@ impl<'a> View<'a> {
         self.view_state.selections_mut().active_mut().translate(-isize::ONE);
     }
 
+    pub fn extend_selection(&mut self, count: isize) {
+        let document_end = self.buffer.rope().len_extended_graphemes();
+
+        self.view_state
+            .selections_mut()
+            .active_mut()
+            .extend(count, document_end);
+    }
+
     fn move_with(&mut self, point_offset: PointIsize) {
         let translated = |region: &Region| {
             let offset = self.buffer.rope().translated(region.begin(), &point_offset);
@@ -141,7 +150,14 @@ impl ScrollView for View<'_> {
         let cols = scroll_offset.x.range_from_len(content_area.width.into());
         let mut rope_lines = self.buffer.rope().lines(rows, cols);
         let mut row_areas = content_area.rows();
-        let active_selection = self.view_state.selections().active();
+        // A caret highlights one grapheme; a nonempty region highlights its edit range.
+        let mut highlights = self
+            .view_state
+            .selections()
+            .active()
+            .regions()
+            .map(|region| region.begin().range_from_len(region.len().max(usize::ONE)))
+            .peekable();
 
         while let Some(rope_line) = rope_lines.next_line() {
             let Some(row_area) = row_areas.next() else { break };
@@ -149,9 +165,13 @@ impl ScrollView for View<'_> {
             rope_line
                 .map(|atom| {
                     let extended_grapheme = atom.extended_grapheme.is_newline().if_else(" ", atom.extended_grapheme);
+                    let index = atom.offset.length.extended_graphemes;
 
-                    active_selection
-                        .contains_point(atom.offset.length.extended_graphemes)
+                    while highlights.next_if(|range| range.end <= index).is_some() {}
+
+                    highlights
+                        .peek()
+                        .is_some_and(|range| range.contains(&index))
                         .if_else(Modifier::REVERSED, Modifier::empty())
                         .stylize(extended_grapheme)
                 })

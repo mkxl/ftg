@@ -20,6 +20,16 @@ impl Region {
         Self::new(begin, Self::INITIAL_LEN, Self::INITIAL_IS_FORWARD)
     }
 
+    pub fn extended(&self, count: isize, document_end: usize) -> Self {
+        let begin = self.begin.min(document_end);
+        let end = self.end().min(document_end);
+        let (anchor, head) = if self.is_forward { (begin, end) } else { (end, begin) };
+        let head = head.saturating_add_signed(count).min(document_end);
+        let (is_forward, begin, end) = anchor.sorted(head);
+
+        Self::new(begin, end - begin, is_forward)
+    }
+
     pub const fn translated(&self, count: isize) -> Self {
         let begin = self.begin.saturating_add_signed(count);
 

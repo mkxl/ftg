@@ -9,6 +9,8 @@ pub enum Command {
     MoveBackward,
     MoveUp,
     MoveDown,
+    ExtendBackward,
+    ExtendForward,
     ScrollRight(usize),
     ScrollLeft(usize),
     ScrollUp(usize),
