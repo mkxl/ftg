@@ -18,6 +18,8 @@ impl BufferSyntax {
     }
 
     pub fn invalidate(&mut self) {
+        // mkutils highlights a complete rope. Incremental highlighting would need per-buffer
+        // parse state and edit ranges; clearing this cache remains necessary without that API.
         if let Self::Rust(cache) = self {
             cache.take();
         }
