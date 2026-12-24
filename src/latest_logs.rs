@@ -23,6 +23,8 @@ struct LogFields {
 
 impl LogEvent {
     fn status(entry: &str) -> Option<String> {
+        // With structured events from mkutils::LogStore, read these fields without reparsing JSON.
+        // Retain the newest events at capacity so fresh status messages can still reach this view.
         let event = entry.to_value_from_json_slice::<Self>().ok()?;
 
         if !matches!(event.level.as_str(), "INFO" | "WARN" | "ERROR") {
