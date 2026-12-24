@@ -2,6 +2,7 @@ use crate::{
     buffer_map::BufferMap,
     cli_args::LoggingArgs,
     config::Config,
+    server_socket::ServerSocket,
     task::{LoadBuffer, TaskOutput},
     task_queue::TaskQueue,
     window::{Window, WindowCrosstermEvent, WindowOutput},
@@ -10,11 +11,16 @@ use crate::{
 use anyhow::{Context, Error as AnyhowError};
 use camino::{Utf8Path, Utf8PathBuf};
 use clap::Args;
-use mkutils::{LogStore, Output, PointU16, Screen, Socket, Utils};
+use mkutils::{LogStore, Output, PointU16, Socket, Utils};
 use serde::{Deserialize, Serialize};
-use std::{fs::File, io::Error as IoError, ops::BitOrAssign, time::Duration};
+use std::{
+    fs::File,
+    io::{Error as IoError, ErrorKind, Write},
+    ops::BitOrAssign,
+    time::Duration,
+};
 use tokio::{
-    net::{UnixListener, UnixStream, unix::SocketAddr},
+    net::{UnixStream, unix::SocketAddr},
     time::{Interval, MissedTickBehavior},
 };
 use ulid::Ulid;
@@ -24,13 +30,13 @@ pub struct Connect {
     #[arg(value_name = "path", value_parser = Utils::absolute_utf8_path_buf)]
     abs_paths: Vec<Utf8PathBuf>,
 
-    #[arg(skip = Screen::size().unwrap())]
-    size: PointU16,
+    #[arg(skip)]
+    pub size: PointU16,
 }
 
 pub struct Server {
     log_store: LogStore,
-    unix_listener: UnixListener,
+    socket: ServerSocket,
     tick_interval: Interval,
     config: Config,
     buffer_map: BufferMap,
@@ -40,18 +46,19 @@ pub struct Server {
 }
 
 impl Server {
+    pub const READY: &'static str = "ready";
     const CONTEXT_TOP_LEVEL: &str = "error in server top-level loop";
     const CONTEXT_NEW_VIEW: &str = "unable to create new view";
     const TICK_PERIOD_DURATION: Duration = Duration::from_millis(15);
 
     fn new(
+        socket: ServerSocket,
         config_filepath: Option<&Utf8Path>,
         logging_args: &LoggingArgs,
         log_file: File,
     ) -> Result<Self, AnyhowError> {
         let config = Self::get_config(config_filepath)?;
         let log_store = logging_args.init_logging(log_file, config.log_store_limit);
-        let unix_listener = Self::get_unix_listener()?;
         let buffer_map = BufferMap::new();
         let tick_interval = Self::get_tick_interval();
         let window_map = WindowMap::new();
@@ -59,7 +66,7 @@ impl Server {
         let latest_logs = Vec::new();
         let server = Self {
             log_store,
-            unix_listener,
+            socket,
             tick_interval,
             config,
             buffer_map,
@@ -71,26 +78,12 @@ impl Server {
         server.ok()
     }
 
-    pub fn get_unix_listener() -> Result<UnixListener, AnyhowError> {
-        let socket_filepath = Self::socket_filepath();
-
-        if socket_filepath.try_exists()? {
-            socket_filepath.remove_file()?;
-        }
-
-        UnixListener::bind(socket_filepath)?.ok()
-    }
-
     pub fn get_tick_interval() -> Interval {
         let mut tick_interval = Self::TICK_PERIOD_DURATION.into_interval();
 
         tick_interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
 
         tick_interval
-    }
-
-    pub fn socket_filepath() -> &'static Utf8Path {
-        Utf8Path::new("/tmp/ftg.socket")
     }
 
     fn get_config(config_filepath: Option<&Utf8Path>) -> Result<Config, AnyhowError> {
@@ -140,7 +133,7 @@ impl Server {
     }
 
     fn close_window(&mut self, window_id: &Ulid, unit_res: Result<(), AnyhowError>) {
-        self.window_map.remove(window_id);
+        self.window_map.remove(window_id, &mut self.buffer_map);
 
         mkutils::log!(
             level = unit_res.level(),
@@ -216,11 +209,10 @@ impl Server {
     fn on_task_output(&mut self, task_output_res: Result<TaskOutput, AnyhowError>) -> Result<(), AnyhowError> {
         match task_output_res? {
             TaskOutput::BufferLoaded(buffer_loaded) => {
-                self.buffer_map
-                    .get_mut(&buffer_loaded.buffer_id)
-                    .check_present()?
-                    .set_rope(buffer_loaded.rope);
-                self.window_map.mark_all_windows_should_be_redrawn();
+                if let Some(buffer) = self.buffer_map.get_mut(&buffer_loaded.buffer_id) {
+                    buffer.set_rope(buffer_loaded.rope);
+                    self.window_map.mark_all_windows_should_be_redrawn();
+                }
             }
         }
 
@@ -229,7 +221,7 @@ impl Server {
 
     async fn step(&mut self) -> Result<(), AnyhowError> {
         tokio::select! {
-            pair_res = self.unix_listener.accept() => self.on_unix_stream(pair_res).await,
+            pair_res = self.socket.listener.accept() => self.on_unix_stream(pair_res).await,
             window_crossterm_event = self.window_map.next_window_crossterm_event() => {
                 self.on_window_crossterm_event(window_crossterm_event).await
             },
@@ -248,12 +240,23 @@ impl Server {
         }
     }
 
-    #[tracing::instrument(err)]
     pub async fn serve(
+        socket: ServerSocket,
+        notify_ready: bool,
         config_filepath: Option<&Utf8Path>,
         logging_args: &LoggingArgs,
         log_file: File,
     ) -> Result<(), AnyhowError> {
-        Self::new(config_filepath, logging_args, log_file)?.run().await.ok()
+        let server = Self::new(socket, config_filepath, logging_args, log_file)?;
+
+        // Losing the launcher during startup must not terminate other clients.
+        if notify_ready
+            && let Err(error) = writeln!(std::io::stdout(), "{}", Self::READY)
+            && error.kind() != ErrorKind::BrokenPipe
+        {
+            return Err(error.into());
+        }
+
+        server.run().await.ok()
     }
 }

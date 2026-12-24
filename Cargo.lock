@@ -773,6 +773,7 @@ dependencies = [
  "num",
  "palette",
  "ratatui",
+ "rustix 1.1.4",
  "serde",
  "tokio",
  "tracing",

@@ -1,8 +1,8 @@
 use crate::{buffer::Buffer, config::Config, region::Region, selection::Selection, view_state::ViewState};
 use crossterm::event::MouseEvent;
 use derive_more::Constructor;
-use mkutils::{Interval, PointIsize, PointUsize, Rope, ScrollView, ScrollViewState, Utils};
-use num::traits::{ConstOne, ConstZero};
+use mkutils::{Interval, PointIsize, PointUsize, Rope, SaturatingAddSigned, ScrollView, ScrollViewState, Utils};
+use num::traits::ConstOne;
 use ratatui::{
     Frame,
     layout::Rect,
@@ -33,27 +33,36 @@ impl<'a> View<'a> {
         self.view_state
     }
 
+    fn move_regions(&mut self, destination: impl Fn(&Rope, usize) -> usize) {
+        let rope = self.buffer.rope();
+        let limit = Rope::len_extended_graphemes(rope);
+
+        let regions = self
+            .view_state
+            .selections()
+            .active()
+            .regions()
+            .map(|region| region.moved_to(destination(rope, region.begin().min(limit)), limit));
+
+        if let Some(selection) = Selection::from_regions(regions) {
+            self.view_state.set_active_selection(selection);
+        }
+    }
+
     pub fn move_forward(&mut self) {
-        self.view_state.selections_mut().active_mut().translate(isize::ONE);
+        self.move_regions(|_, begin| begin.saturating_add(1));
     }
 
     pub fn move_backward(&mut self) {
-        self.view_state.selections_mut().active_mut().translate(-isize::ONE);
+        self.move_regions(|_, begin| begin.saturating_sub(1));
     }
 
     fn move_with(&mut self, point_offset: PointIsize) {
-        let translated = |region: &Region| {
-            let offset = self.buffer.rope().translated(region.begin(), &point_offset);
-            let count = offset.text_summary.length.extended_graphemes.cast_or_max::<isize>();
-            let count = offset.is_forward.if_else(count, count.neg());
+        self.move_regions(|rope, begin| {
+            let point = rope.point_from_index(begin).saturating_add_signed(&point_offset);
 
-            region.translated(count)
-        };
-        let new_regions = self.view_state.selections().active().regions().map(translated);
-
-        if let Some(new_active_selection) = Selection::from_regions(new_regions) {
-            self.view_state.set_active_selection(new_active_selection);
-        }
+            rope.index_from_point(point)
+        });
     }
 
     pub fn move_up(&mut self) {
@@ -69,33 +78,41 @@ impl<'a> View<'a> {
     }
 
     pub fn replace(&mut self, text: &str) {
-        let (buffer_rope, active_selection) = self.buffer_rope_and_active_selection();
-
-        for region in active_selection.regions().rev() {
-            buffer_rope.replace(region.range(), text);
-        }
-
-        active_selection.translate(text.extended_graphemes().count().cast_or_max());
+        self.edit(text, false);
     }
 
     pub fn delete(&mut self) {
-        let (buffer_rope, active_selection) = self.buffer_rope_and_active_selection();
-        let mut new_regions = Vec::new();
+        self.edit("", true);
+    }
 
-        for region in active_selection.regions().rev() {
-            let delete_range = if region.is_empty() && !region.begins_at(&usize::ZERO) {
-                region.translated(-isize::ONE).expanded(isize::ONE).range()
-            } else {
-                region.range()
-            };
+    fn edit(&mut self, text: &str, backspace: bool) {
+        let (rope, selection) = self.buffer_rope_and_active_selection();
+        let limit = Rope::len_extended_graphemes(rope);
+        let inserted = text.extended_graphemes().count();
+        let mut previous_end = 0;
+        let mut previous_cursor = 0;
 
-            buffer_rope.delete(delete_range);
-            new_regions.push(region.begin().decremented().into());
+        // Another view may have shortened this buffer. Normalize clipped regions before
+        // editing so multiple stale cursors at EOF perform only one edit.
+        if selection.regions().next_back().is_some_and(|last| last.end() > limit) {
+            selection.map_regions(|region| region.clipped(limit));
         }
+        selection.map_regions(|region| {
+            let mut range = region.range();
 
-        if let Some(new_active_selection) = Selection::from_regions(new_regions) {
-            self.view_state.set_active_selection(new_active_selection);
-        }
+            if backspace && range.is_empty() {
+                range.start = range.start.saturating_sub(1);
+            }
+
+            // Only the gap since the preceding edit remains in original coordinates.
+            let start = previous_cursor + (range.start - previous_end);
+            let end = start + range.len();
+
+            rope.replace(start..end, text);
+            previous_end = range.end;
+            previous_cursor = start + inserted;
+            Region::from_offset(previous_cursor)
+        });
     }
 
     pub fn line_num_width(&self) -> usize {

@@ -1,5 +1,5 @@
 use crate::{
-    buffer_map::BufferMap, config::Config, tabs_view::TabsView, view::View, view_state::ViewState,
+    buffer::Buffer, buffer_map::BufferMap, config::Config, tabs_view::TabsView, view::View, view_state::ViewState,
     view_state_set::ViewStateSet,
 };
 use anyhow::Error as AnyhowError;
@@ -11,6 +11,7 @@ use ulid::Ulid;
 pub struct TabsViewState {
     scroll_view_state: ScrollViewState,
     view_state_set: ViewStateSet,
+    empty_view: Option<(ViewState, Buffer)>,
 }
 
 impl TabsViewState {
@@ -26,6 +27,7 @@ impl TabsViewState {
         Self {
             scroll_view_state,
             view_state_set,
+            empty_view: None,
         }
     }
 
@@ -51,6 +53,22 @@ impl TabsViewState {
         config: &'a Config,
     ) -> Result<Option<View<'a>>, AnyhowError> {
         self.view_state_set.active_view_mut(buffer_map, config)
+    }
+
+    pub fn view_for_draw<'a>(
+        &'a mut self,
+        buffer_map: &'a mut BufferMap,
+        config: &'a Config,
+    ) -> Result<View<'a>, AnyhowError> {
+        if let Some(view) = self.view_state_set.active_view_mut(buffer_map, config)? {
+            return view.ok();
+        }
+
+        let (state, buffer) = self
+            .empty_view
+            .get_or_insert_with(|| (ViewState::default(), Buffer::new()));
+
+        View::new(state, buffer, config).ok()
     }
 
     pub fn push(&mut self, buffer_id: Ulid, abs_filepath: Option<Utf8PathBuf>) {

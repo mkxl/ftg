@@ -270,3 +270,28 @@ fn unchanged_draw_skips_redundant_title() {
     assert!(!second_text.contains("untitled"));
     assert!(second_bytes.len() < first_bytes.len());
 }
+
+#[tokio::test]
+async fn draws_reuse_the_empty_view_and_switch_to_the_active_file() {
+    let mut tabs = TabsViewState::new();
+    let mut buffers = BufferMap::new();
+    let config = Config::try_default().unwrap();
+    let empty_id = tabs.view_for_draw(&mut buffers, &config).unwrap().buffer().buffer_id();
+
+    assert_eq!(
+        tabs.view_for_draw(&mut buffers, &config).unwrap().buffer().buffer_id(),
+        empty_id
+    );
+
+    let (file_id, _) = buffers
+        .get_or_insert_from_filepath(Utf8Path::new("Cargo.toml"))
+        .await
+        .unwrap();
+
+    tabs.push(file_id, None);
+    assert_ne!(file_id, empty_id);
+    assert_eq!(
+        tabs.view_for_draw(&mut buffers, &config).unwrap().buffer().buffer_id(),
+        file_id
+    );
+}

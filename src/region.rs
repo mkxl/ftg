@@ -42,6 +42,18 @@ impl Region {
         self.expanded(count).assign_to(self);
     }
 
+    pub fn clipped(&self, limit: usize) -> Self {
+        let begin = self.begin.min(limit);
+
+        Self::new(begin, self.len.min(limit - begin), self.is_forward)
+    }
+
+    pub fn moved_to(&self, begin: usize, limit: usize) -> Self {
+        let clipped = self.clipped(limit);
+
+        Self::new(begin.min(limit - clipped.len), clipped.len, self.is_forward)
+    }
+
     pub fn range(&self) -> Range<usize> {
         self.begin.range_from_len(self.len)
     }

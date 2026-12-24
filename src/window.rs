@@ -86,6 +86,13 @@ impl Window {
         self.window_render_state.logs_view_is_visible()
     }
 
+    pub fn buffer_ids(&self) -> impl Iterator<Item = Ulid> {
+        self.tabs_view_state
+            .as_slice()
+            .iter()
+            .map(crate::view_state::ViewState::buffer_id)
+    }
+
     pub fn push(&mut self, buffer_id: Ulid, abs_filepath: Option<Utf8PathBuf>) {
         self.tabs_view_state.push(buffer_id, abs_filepath);
         self.mark_should_be_redrawn();

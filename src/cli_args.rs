@@ -1,17 +1,21 @@
 use crate::{
     client::Client,
     server::{Connect, Server},
+    server_socket::ServerSocket,
 };
 use anyhow::Error as AnyhowError;
 use camino::Utf8PathBuf;
 use clap::{Args, Parser, Subcommand};
 use derive_more::From;
-use mkutils::{LogStore, Logging, Utils};
-use std::{fs::File, io::Error as IoError};
+use mkutils::{LogStore, Logging, Screen, Utils};
+use std::{fs::File, io::Error as IoError, process::Command};
 use tracing_subscriber::fmt::writer::MakeWriterExt;
 
 #[derive(Args)]
-struct Serve;
+struct Serve {
+    #[arg(long, hide = true)]
+    notify_ready: bool,
+}
 
 #[derive(From, Subcommand)]
 enum CliCommand {
@@ -49,6 +53,23 @@ impl LoggingArgs {
         .ok()
     }
 
+    pub fn configure_server_process(&self, command: &mut Command) -> Result<(), AnyhowError> {
+        let log_path = if let Some(path) = &self.log_filepath {
+            path.clone()
+        } else {
+            Utf8PathBuf::tmp_dirpath()?.join(format!("ftg-{}.log", ulid::Ulid::new()))
+        };
+
+        command.arg("--log-file").arg(log_path);
+        if self.tokio_console_enabled {
+            command.arg("--tokio-console");
+        }
+        command
+            .arg("--tokio-console-port")
+            .arg(self.tokio_console_port.to_string());
+        ().ok()
+    }
+
     pub fn init_logging(&self, log_file: File, log_store_limit: usize) -> LogStore {
         let [writer_log_store, reader_log_store] = LogStore::new(log_store_limit).repeated();
         let writer = log_file.and(writer_log_store);
@@ -80,7 +101,9 @@ pub struct CliArgs {
 }
 
 impl CliArgs {
-    async fn connect(self, connect: Connect) -> Result<(), AnyhowError> {
+    async fn connect(self, mut connect: Connect) -> Result<(), AnyhowError> {
+        connect.size = Screen::size()?;
+
         Client::connect(connect, self.config_filepath.as_deref(), &self.logging_args)
             .await
             .into_result()
@@ -90,10 +113,22 @@ impl CliArgs {
         std::io::stderr().to_file()
     }
 
-    async fn serve(&self) -> Result<(), AnyhowError> {
+    async fn serve(&self, notify_ready: bool) -> Result<(), AnyhowError> {
+        if notify_ready {
+            rustix::process::setsid()?;
+        }
+
+        let socket = ServerSocket::bind(&ServerSocket::filepath()?).await?;
         let log_file = self.logging_args.get_log_file_or_else(Self::get_default_log_file)?;
 
-        Server::serve(self.config_filepath.as_deref(), &self.logging_args, log_file).await
+        Server::serve(
+            socket,
+            notify_ready,
+            self.config_filepath.as_deref(),
+            &self.logging_args,
+            log_file,
+        )
+        .await
     }
 
     fn take_cli_command(&mut self) -> CliCommand {
@@ -107,7 +142,7 @@ impl CliArgs {
     pub async fn run(mut self) -> Result<(), AnyhowError> {
         match self.take_cli_command() {
             CliCommand::Connect(connect) => self.connect(connect).await,
-            CliCommand::Serve(_serve) => self.serve().await,
+            CliCommand::Serve(serve) => self.serve(serve.notify_ready).await,
         }
     }
 }

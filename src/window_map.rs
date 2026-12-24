@@ -4,7 +4,7 @@ use crate::{
     window::{Window, WindowCrosstermEvent, WindowOutput},
 };
 use mkutils::Utils;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use ulid::Ulid;
 
 #[derive(Default)]
@@ -25,8 +25,16 @@ impl WindowMap {
         self.window_map.insert(window.window_id(), window);
     }
 
-    pub fn remove(&mut self, window_id: &Ulid) {
+    pub fn remove(&mut self, window_id: &Ulid, buffers: &mut BufferMap) {
         self.window_map.remove(window_id);
+
+        let used = self
+            .window_map
+            .values()
+            .flat_map(Window::buffer_ids)
+            .collect::<HashSet<_>>();
+
+        buffers.retain_used(&used);
     }
 
     pub fn any_logs_view_is_visible(&self) -> bool {

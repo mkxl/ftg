@@ -4,13 +4,16 @@
 - Use the pinned nightly toolchain from `rust-toolchain.toml` (`nightly-2026-12-16`, edition 2024); do not assume stable Rust works.
 - Fast verification: `cargo fmt --check`, `cargo clippy --all-targets --all-features`, then `cargo test`.
 - Unit tests live in separate test modules under `src/tests/` (rooted at `src/tests.rs` via `#[cfg(test)] mod tests;` in `src/main.rs`), rather than inline alongside production modules, and run via `cargo test`.
+- The headless process regression in `tests/server_startup.rs` launches the built CLI with a private runtime directory and terminates only its own child.
 - Optional Nix entrypoint: `nix develop` provides the pinned Rust toolchain (via `github:mkxl/flake-rs` using `oxalica/rust-overlay` from `rust-toolchain.toml`, no manual `sha256` needed; run `nix flake update flake-rs` if bumping to a newer date not yet in `flake.lock`); `nix build` builds the crate via crane.
 
 ## Architecture
 - This is a single binary crate, not a workspace. `src/main.rs` only parses `CliArgs` and dispatches.
 - Default CLI behavior is connect mode: no subcommand calls `Client::connect`; `ftg serve` runs only the server.
-- The client starts a server automatically if `/tmp/ftg.socket` is not accepting connections, waits 25 ms, then connects.
-- The server always binds `/tmp/ftg.socket` and removes an existing socket path before binding.
+- Connect mode starts a separate `ftg serve` process in its own Unix session for an absent or refused socket. The child signals successful initialization on a private pipe; the client bounds the wait and can attach to a concurrent starter. The server survives its clients. Only connect mode queries the terminal size.
+- The endpoint is `$XDG_RUNTIME_DIR/ftg/server.socket`, falling back to `/tmp/ftg-<uid>/server.socket` when `XDG_RUNTIME_DIR` is unset. Use only private, user-owned runtime directories. Server startup locks the directory while binding or reclaiming a refused socket; never unlink a live listener, symlink, or non-socket.
+- Existing file buffers are keyed by `(dev, ino)` and missing paths by their absolute path through the nearest existing canonical parent. Missing files open empty without writing to disk. Closing a window evicts buffers and identity entries no longer used by any tab, including inactive tabs; late loads for evicted IDs are ignored.
+- Movement clamps regions to the rope’s grapheme bounds. Edits map ordered regions to collapsed result cursors in the edited coordinates. Each window lazily retains a fallback view for draws without an active tab.
 - Runtime flow is `Server` -> `WindowMap`/`BufferMap` -> `Window` -> `ViewStateSet`/`View`; a 15 ms tick in `Server::step` handles key-map timing, refreshes logs only when a window is showing logs, and redraws only invalidated windows or elapsed UI deadlines.
 - Resize events are coalesced per window and applied immediately before its next draw (ignoring unchanged dimensions); the render interval uses `MissedTickBehavior::Skip` instead of replaying overdue frames, and unchanged draws suppress redundant title commands and empty socket writes.
 - Each draw records the earliest scrollbar hide time returned by `mkutils::ScrollView::render()` for the tabs and active editor. The window redraws when that time arrives and recomputes it from the new frame.
@@ -20,7 +23,7 @@
 - The built-in default config is defined as inline MKL via `indoc::indoc!` in `Config::try_default` (`src/config.rs`) and parsed with `to_value_from_mkl_slice`; update it with any config schema/key binding changes.
 - User config is loaded with `--config-file` as MKL (`to_value_from_mkl_reader`) and must deserialize into `Config` in `src/config.rs`.
 - Editor commands are serde-tagged as snake_case in `src/command.rs`; command enum changes must match MKL `binding.command` values.
-- Logging is configured via `LoggingArgs` (`--log-file`, `--tokio-console`, `--tokio-console-port`); JSON logging is enabled (defaulting to stderr in `serve` mode and a random temp file in embedded-server `connect` mode).
+- Logging is configured via `LoggingArgs` (`--log-file`, `--tokio-console`, `--tokio-console-port`); JSON logging is enabled (defaulting to stderr in `serve` mode and a random temp file in auto-started server mode).
 
 ## Style Guide
 - Separate runs of assignments (including `let` bindings) from runs of standalone function or method calls with a blank line.

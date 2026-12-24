@@ -37,11 +37,9 @@ impl Selection {
         self
     }
 
-    pub fn translate(&mut self, count: isize) {
+    pub fn map_regions(&mut self, mut map: impl FnMut(&Region) -> Region) {
         for region in self.regions.mem_take() {
-            let translated_region = region.translated(count);
-
-            self.insert(translated_region);
+            self.insert(map(&region));
         }
     }
 

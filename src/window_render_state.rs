@@ -1,11 +1,9 @@
 use crate::{
-    buffer::Buffer,
     buffer_map::BufferMap,
     config::{ColorSpec, Config},
     tabs_view_state::TabsViewState,
     ui::Ui,
     view::View,
-    view_state::ViewState,
 };
 use anyhow::Error as AnyhowError;
 use mkutils::{Default as MkutilsDefault, ScrollView, Terminal, Utils};
@@ -214,13 +212,10 @@ impl WindowRenderState {
         config: &'a Config,
         buffer_map: &'a mut BufferMap,
         tabs_view_state: &'a mut TabsViewState,
-        default_view: View<'a>,
         title: &mut Cow<'a, str>,
         frame: &mut Frame,
     ) -> Result<Option<Instant>, AnyhowError> {
-        let mut view = tabs_view_state
-            .active_view_mut(buffer_map, config)?
-            .unwrap_or(default_view);
+        let mut view = tabs_view_state.view_for_draw(buffer_map, config)?;
         let view_area_set = self.get_view_area_set(config, &view, self.latest_window_area_set.view);
 
         Self::get_gutter(config, &view, view_area_set.gutter.height).render_to(frame, view_area_set.gutter);
@@ -244,22 +239,19 @@ impl WindowRenderState {
             .render_to(frame, self.latest_window_area_set.logs);
     }
 
-    #[expect(clippy::too_many_arguments)]
     fn draw_impl<'a>(
         &mut self,
         config: &'a Config,
         buffer_map: &'a mut BufferMap,
         latest_logs: &[String],
         tabs_view_state: &'a mut TabsViewState,
-        default_view: View<'a>,
         title: &mut Cow<'a, str>,
         frame: &mut Frame,
     ) -> Result<(), AnyhowError> {
         self.latest_window_area_set = self.get_window_area_set(config, frame.area());
 
         let tabs_view_scroll_bar_hide_time = self.draw_window(config, tabs_view_state, frame);
-        let buffer_scroll_bar_hide_time =
-            self.draw_view(config, buffer_map, tabs_view_state, default_view, title, frame)?;
+        let buffer_scroll_bar_hide_time = self.draw_view(config, buffer_map, tabs_view_state, title, frame)?;
 
         self.scroll_bar_hide_time = if let (Some(tabs_view_scroll_bar_hide_time), Some(buffer_scroll_bar_hide_time)) =
             (tabs_view_scroll_bar_hide_time, buffer_scroll_bar_hide_time)
@@ -282,22 +274,10 @@ impl WindowRenderState {
         tabs_view_state: &mut TabsViewState,
         terminal: &mut Terminal,
     ) -> Result<Vec<u8>, AnyhowError> {
-        let mut default_view_state = ViewState::default();
-        let mut default_buffer = Buffer::new();
-        let default_view = View::new(default_view_state.ref_mut(), default_buffer.ref_mut(), config);
         let mut title = Cow::<str>::default();
 
-        terminal.draw(|frame| {
-            self.draw_impl(
-                config,
-                buffer_map,
-                latest_logs,
-                tabs_view_state,
-                default_view,
-                title.ref_mut(),
-                frame,
-            )
-        })?;
+        terminal
+            .draw(|frame| self.draw_impl(config, buffer_map, latest_logs, tabs_view_state, title.ref_mut(), frame))?;
 
         // NOTE-803f31
         if title != self.latest_title {

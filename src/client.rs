@@ -1,24 +1,25 @@
 use crate::{
     cli_args::LoggingArgs,
     server::{Connect, Server},
+    server_socket::ServerSocket,
 };
-use anyhow::Error as AnyhowError;
-use camino::{Utf8Path, Utf8PathBuf};
+use anyhow::{Context, Error as AnyhowError, bail};
+use camino::Utf8Path;
 use crossterm::event::EventStream as CrosstermEventStream;
 use futures::{SinkExt, StreamExt};
 use mkutils::{Output, Screen, Socket, Utils};
 use std::{
-    fs::File,
-    io::{Error as IoError, Write},
+    io::{ErrorKind, Write},
+    process::{Command, Stdio},
     time::Duration,
 };
-use ulid::Ulid;
+use tokio::io::{AsyncBufReadExt, BufReader};
 
 #[mkutils::empty(pub)]
 impl Client {
     const MOUSE_CAPTURE_ENABLED: bool = true;
     const BRACKETED_PASTE_ENABLED: bool = true;
-    const SERVER_WARMUP_DURATION: Duration = Duration::from_millis(25);
+    const STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
     const LINE_WRAP_DISABLED: bool = false;
 
     async fn run(connect: Connect, mut socket: Socket) -> Output<(), AnyhowError> {
@@ -37,21 +38,49 @@ impl Client {
         }
     }
 
-    async fn connect_to_socket() -> Result<Socket, IoError> {
-        Socket::connect(Server::socket_filepath().as_std_path()).await
-    }
+    async fn start_server(
+        path: &Utf8Path,
+        config_filepath: Option<&Utf8Path>,
+        logging_args: &LoggingArgs,
+    ) -> Result<Socket, AnyhowError> {
+        let mut command = Command::new(std::env::current_exe()?);
 
-    async fn wait_then_connect_then_run(connect: Connect) -> Output<(), AnyhowError> {
-        Self::SERVER_WARMUP_DURATION.sleep().await;
+        if let Some(config) = config_filepath {
+            command.arg("--config-file").arg(config);
+        }
+        logging_args.configure_server_process(&mut command)?;
+        command
+            .args(["serve", "--notify-ready"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
 
-        Self::run(connect, Self::connect_to_socket().await?).await
-    }
+        let mut child = tokio::process::Command::from(command).spawn()?;
+        let stdout = child.stdout.take().context("missing server readiness pipe")?;
+        let ready = tokio::time::timeout(Self::STARTUP_TIMEOUT, BufReader::new(stdout).lines().next_line())
+            .await
+            .context("timed out waiting for server startup")??;
 
-    fn create_tmp_log_file() -> Result<File, AnyhowError> {
-        std::format!("ftg-{ulid}.log", ulid = Ulid::new())
-            .join_path_to(Utf8PathBuf::tmp_dirpath()?)
-            .create()?
-            .ok()
+        if let Some(message) = ready {
+            anyhow::ensure!(
+                message == Server::READY,
+                "unexpected server readiness message: {message}"
+            );
+        } else {
+            let output = child.wait_with_output().await?;
+
+            // A concurrent starter may have bound the endpoint first.
+            if let Ok(socket) = ServerSocket::connect(path).await {
+                return socket.ok();
+            }
+            bail!(
+                "server startup failed ({}): {}",
+                output.status,
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
+        }
+
+        ServerSocket::connect(path).await?.ok()
     }
 
     pub async fn connect(
@@ -59,18 +88,15 @@ impl Client {
         config_filepath: Option<&Utf8Path>,
         logging_args: &LoggingArgs,
     ) -> Output<(), AnyhowError> {
-        // NOTE:
-        // - try connecting to the socket and then running
-        // - if that fails, launch the server, wait, connect, and then run
-        if let Ok(socket) = Self::connect_to_socket().await {
-            return Self::run(connect, socket).await;
-        }
+        let path = ServerSocket::filepath()?;
+        let socket = match ServerSocket::connect(&path).await {
+            Ok(socket) => socket,
+            Err(error) if matches!(error.kind(), ErrorKind::ConnectionRefused | ErrorKind::NotFound) => {
+                Self::start_server(&path, config_filepath, logging_args).await?
+            }
+            Err(error) => return Output::EndErr(error.into()),
+        };
 
-        let log_file = logging_args.get_log_file_or_else(Self::create_tmp_log_file)?;
-
-        tokio::select! {
-            unit_res = Server::serve(config_filepath, logging_args, log_file) => unit_res?.output_ok(),
-            unit_output = Self::wait_then_connect_then_run(connect) => unit_output,
-        }
+        Self::run(connect, socket).await
     }
 }
