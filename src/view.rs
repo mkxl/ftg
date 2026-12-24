@@ -125,6 +125,8 @@ impl<'a> View<'a> {
     }
 
     // The rope scrolls by grapheme, whereas the editor width is in terminal cells.
+    // A shared mkutils cell-to-grapheme mapping could serve both cursor-follow and mouse hit testing;
+    // it must use the same tab and newline widths as rendering.
     fn cursor_left_edge(&self, cursor: PointUsize, width: usize, left: usize) -> usize {
         let start = left.clamp((cursor.x + 1).saturating_sub(width), cursor.x);
         let mut lines = self.buffer.rope().lines(cursor.y..cursor.y + 1, start..cursor.x + 1);
@@ -160,6 +162,8 @@ impl<'a> View<'a> {
         }
 
         let max = scroll.max_scroll_offset();
+        // With a mkutils bounds update that clamps both axes, start from the resulting offset and
+        // compute follow deltas from it. The offset saved before the update may no longer be current.
         let mut left = offset.x.min(max.x);
         let mut top = offset.y.min(max.y);
 
