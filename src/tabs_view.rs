@@ -139,6 +139,8 @@ impl ScrollView for TabsView<'_> {
 
         state.set_latest_content_size(content_size);
         state.set_latest_scroll_view_area_size(pane.as_size().into());
+        // Remove this corrective scroll when mkutils clamps offsets on bounds changes.
+        // Resizing a pane should not count as wheel input or restart the scrollbar timeout.
         let excess = state.scroll_offset().y.saturating_sub(state.max_scroll_offset().y);
 
         if excess > 0 {
