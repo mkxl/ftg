@@ -123,10 +123,11 @@ async fn wheel_targets_drawn_editor_but_scrolls_with_pending_tabs_after_edit() {
 #[tokio::test]
 async fn wheel_uses_gutter_width_for_edited_line_count() {
     // Nine lines with a longest line that fits exactly. Splitting off an empty line widens the gutter.
-    let text = format!("{}{}", "x".repeat(23), "\n".repeat(8));
+    let text = format!("{}{}", "\n".repeat(8), "x".repeat(23));
     let mut editor = Editor::new(PointU16::new(40, 12), &text).await;
 
     editor.tick().await;
+    assert_eq!(editor.scroll().max_scroll_offset().x, 0);
     editor.send(key(KeyCode::Char('\n'), KeyModifiers::NONE)).await;
     editor.send(wheel_right(20)).await;
     assert_eq!(editor.scroll().scroll_offset().x, 1);

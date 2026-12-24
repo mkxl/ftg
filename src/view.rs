@@ -6,7 +6,6 @@ use ratatui::{
     Frame,
     layout::Rect,
     style::{Modifier, Style},
-    text::Line as RatatuiLine,
 };
 use std::ops::Neg;
 
@@ -128,27 +127,43 @@ impl ScrollView for View<'_> {
     }
 
     fn render_content(&self, frame: &mut Frame, content_area: Rect) {
-        let scroll_offset = self.scroll_view_state().scroll_offset();
-        let rows = scroll_offset.y.range_from_len(content_area.height.into());
-        let cols = scroll_offset.x.range_from_len(content_area.width.into());
-        let mut rope_lines = self.buffer.rope().lines(rows, cols);
-        let mut row_areas = content_area.rows();
-        let active_selection = self.view_state.selections().active();
+        let offset = self.scroll_view_state().scroll_offset();
+        let right = offset.x.saturating_add(content_area.width.into());
+        let selection = self.view_state.selections().active();
+        let rope = self.buffer.rope();
 
-        while let Some(rope_line) = rope_lines.next_line() {
-            let Some(row_area) = row_areas.next() else { break };
+        for (row, area) in (offset.y..=rope.len_newlines()).zip(content_area.rows()) {
+            let (grapheme, mut column) = self.buffer.render_start(row, offset.x);
+            let mut atoms = rope.atoms_at_line(row);
+            let mut line = atoms.line();
 
-            rope_line
-                .map(|atom| {
-                    let extended_grapheme = atom.extended_grapheme.is_newline().if_else(" ", atom.extended_grapheme);
+            line.advance(grapheme);
 
-                    active_selection
-                        .contains_point(atom.offset.length.extended_graphemes)
-                        .if_else(Modifier::REVERSED, Modifier::empty())
-                        .stylize(extended_grapheme)
-                })
-                .collect::<RatatuiLine>()
-                .render_to(frame, row_area);
+            for atom in line {
+                if column >= right {
+                    break;
+                }
+                let (symbol, width) = Buffer::display_atom(atom.extended_grapheme);
+                let start = column.max(offset.x);
+
+                column += width;
+
+                let visible = column.min(right).saturating_sub(start);
+                let Some(symbol) = symbol.filter(|_| visible > 0) else { continue };
+                let x = area.x + (start - offset.x).cast_or_max::<u16>();
+                let modifier = selection
+                    .contains_point(atom.offset.length.extended_graphemes)
+                    .if_else(Modifier::REVERSED, Modifier::empty());
+                let style = Style::default().add_modifier(modifier);
+
+                if visible == width {
+                    frame.buffer_mut().set_string(x, area.y, symbol, style);
+                } else {
+                    for clipped_x in x..x + visible.cast_or_max::<u16>() {
+                        frame.buffer_mut()[(clipped_x, area.y)].set_symbol(" ").set_style(style);
+                    }
+                }
+            }
         }
     }
 
