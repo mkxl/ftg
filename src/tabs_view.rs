@@ -7,6 +7,7 @@ use ratatui::{
     layout::Rect,
     style::{Style, Styled},
 };
+use std::time::Instant;
 
 pub struct TabsView<'a> {
     config: &'a Config,
@@ -51,13 +52,55 @@ impl<'a> TabsView<'a> {
         self.scroll_view_state_mut().set_latest_content_size(content_size);
     }
 
-    pub fn on_mouse_event(&mut self, mouse_event: MouseEvent) {
-        self.scroll_view_state_mut()
-            .on_scroll(mouse_event.kind, Self::SCROLL_COUNT);
+    fn layout_page(&mut self, area: Rect) -> Option<Rect> {
+        let tabs_area = area.resize_by(&Self::TABS_RESIZE_DELTA);
+
+        if tabs_area.is_empty() {
+            return None;
+        }
+
+        // A partially visible tab does not count toward a page unless no full tab fits.
+        let page_height = (tabs_area.height / Self::TAB_HEIGHT).max(1) * Self::TAB_HEIGHT;
+        let viewport = PointUsize::new(area.width.into(), page_height.into());
+        let reveal_active = self.tabs_view_state.update_page_height(page_height);
+
+        self.scroll_view_state_mut().set_latest_scroll_view_area_size(viewport);
+
+        let offset = self.scroll_view_state().scroll_offset().y;
+        let mut target = offset.min(self.scroll_view_state().max_scroll_offset().y);
+
+        if reveal_active && let Some(index) = self.tabs_view_state.active_index() {
+            let top = index.saturating_mul(Self::TAB_HEIGHT.into());
+            let bottom = top.saturating_add(Self::TAB_HEIGHT.into());
+
+            target = target.clamp(bottom.saturating_sub(viewport.y), top);
+        }
+
+        if target > offset {
+            self.scroll_view_state_mut().scroll_down(target - offset);
+        } else if target < offset {
+            self.scroll_view_state_mut().scroll_up(offset - target);
+        }
+
+        tabs_area.some()
+    }
+
+    pub fn on_mouse_event(&mut self, mouse_event: MouseEvent, area: Rect) {
+        if self.layout_page(area).is_some() {
+            self.scroll_view_state_mut()
+                .on_scroll(mouse_event.kind, Self::SCROLL_COUNT);
+        }
     }
 }
 
 impl ScrollView for TabsView<'_> {
+    fn render(&mut self, frame: &mut Frame, area: Rect) -> Option<Instant> {
+        let tabs_area = self.layout_page(area)?;
+
+        self.render_content(frame, tabs_area);
+        self.render_scroll_bars(frame, area)
+    }
+
     fn scroll_view_state(&self) -> &ScrollViewState {
         self.tabs_view_state.scroll_view_state()
     }
@@ -67,9 +110,7 @@ impl ScrollView for TabsView<'_> {
     }
 
     #[expect(clippy::similar_names)]
-    fn render_content(&self, frame: &mut Frame, content_area: Rect) {
-        // NOTE: resize so that the tabs don't overlap with the scroll bars
-        let tabs_area = content_area.resize_by(&Self::TABS_RESIZE_DELTA);
+    fn render_content(&self, frame: &mut Frame, tabs_area: Rect) {
         let tab_x = tabs_area.x;
         let tab_width = tabs_area.width;
         let scroll_offset = self.scroll_view_state().scroll_offset();
@@ -81,7 +122,7 @@ impl ScrollView for TabsView<'_> {
         for (view_state_render_index, (view_state_actual_index, view_state)) in enumerated_enumerated_view_states {
             let tab_y_offset = Self::TAB_HEIGHT.saturating_mul(view_state_render_index);
             let tab_y = tabs_area.y.saturating_add(tab_y_offset);
-            let tab_area = Rect::new(tab_x, tab_y, tab_width, Self::TAB_HEIGHT);
+            let tab_area = Rect::new(tab_x, tab_y, tab_width, Self::TAB_HEIGHT).intersection(tabs_area);
             let tab_is_active =
                 self.tabs_view_state.active_index() == view_state_actual_index.convert::<usize>().some();
             let tab_color_scheme = self.config.color_scheme.tabs.get(tab_is_active);

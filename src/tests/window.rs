@@ -223,10 +223,6 @@ async fn redraw_tracks_editor_and_tabs_scrollbar_expiry_independently() {
 
     let editor_scroll_bar_hide_time = editor.scroll_view_state().scroll_bar_hide_time().unwrap();
 
-    tabs.scroll_view_state_mut().scroll_down(1_usize);
-
-    let tabs_scroll_bar_hide_time = tabs.scroll_view_state().scroll_bar_hide_time().unwrap();
-
     let mut terminal = Terminal::new(PointU16::new(80, 12), false).unwrap();
     let mut render_state = WindowRenderState::default();
 
@@ -234,6 +230,8 @@ async fn redraw_tracks_editor_and_tabs_scrollbar_expiry_independently() {
         .draw(&config, &mut buffer_map, &[], &mut tabs, &mut terminal)
         .unwrap();
     assert_eq!(render_state.scroll_bar_hide_time(), Some(editor_scroll_bar_hide_time));
+
+    let tabs_scroll_bar_hide_time = tabs.scroll_view_state().scroll_bar_hide_time().unwrap();
 
     tokio::time::sleep_until(editor_scroll_bar_hide_time.into()).await;
     render_state

@@ -14,6 +14,7 @@
 - Runtime flow is `Server` -> `WindowMap`/`BufferMap` -> `Window` -> `ViewStateSet`/`View`; a 15 ms tick in `Server::step` handles key-map timing, refreshes logs only when a window is showing logs, and redraws only invalidated windows or elapsed UI deadlines.
 - Resize events are coalesced per window and applied immediately before its next draw (ignoring unchanged dimensions); the render interval uses `MissedTickBehavior::Skip` instead of replaying overdue frames, and unchanged draws suppress redundant title commands and empty socket writes.
 - Each draw records the earliest scrollbar hide time returned by `mkutils::ScrollView::render()` for the tabs and active editor. The window redraws when that time arrives and recomputes it from the new frame.
+- The tab list measures vertical pages in whole four-row tabs after reserving the scrollbar row. Opening or cycling tabs defers the reveal until layout; a changed page height also reveals the active tab. Other redraws preserve the user's tab scroll position.
 - Finite one-shot background work (such as buffer loading) is modeled as data-driven `Task` / `TaskOutput` enums wrapping payload structs (`LoadBuffer`, `BufferLoaded`) in `src/task.rs` and scheduled via `TaskQueue` in `src/task_queue.rs` (`push_task` / `get_next_task_output`, bounded by `config.max_concurrency` clamped to at least 1), with completed outputs applied on the main loop in `Server::on_task_output`.
 
 ## Config And Commands

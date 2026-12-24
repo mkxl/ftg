@@ -204,7 +204,7 @@ impl Window {
         if latest_window_area_set.tabs.contains(position) {
             self.tabs_view_state
                 .get_tabs_view(config)
-                .on_mouse_event(mouse_event)
+                .on_mouse_event(mouse_event, latest_window_area_set.tabs)
                 .with(true);
             self.mark_should_be_redrawn();
         } else if latest_window_area_set.view.contains(position)

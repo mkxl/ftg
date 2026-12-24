@@ -11,6 +11,7 @@ use ulid::Ulid;
 pub struct TabsViewState {
     scroll_view_state: ScrollViewState,
     view_state_set: ViewStateSet,
+    last_page_height: Option<u16>,
 }
 
 impl TabsViewState {
@@ -26,6 +27,7 @@ impl TabsViewState {
         Self {
             scroll_view_state,
             view_state_set,
+            last_page_height: None,
         }
     }
 
@@ -57,14 +59,24 @@ impl TabsViewState {
         let view_state = ViewState::new(buffer_id, abs_filepath);
 
         self.view_state_set.push(view_state);
+
+        self.last_page_height = None;
     }
 
     pub fn cycle_next(&mut self) {
         self.view_state_set.cycle_next();
+
+        self.last_page_height = None;
     }
 
     pub fn cycle_prev(&mut self) {
         self.view_state_set.cycle_prev();
+
+        self.last_page_height = None;
+    }
+
+    pub fn update_page_height(&mut self, page_height: u16) -> bool {
+        self.last_page_height.update(page_height.some())
     }
 
     pub fn get_tabs_view<'a>(&'a mut self, config: &'a Config) -> TabsView<'a> {
