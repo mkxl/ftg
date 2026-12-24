@@ -1,5 +1,5 @@
 use crate::region::Region;
-use mkutils::{IntervalSet, Utils};
+use mkutils::{Interval, IntervalSet, Utils};
 
 // NOTE: there is no direct [From<...>] implementation because we want to
 // enforce that selections are non-empty
@@ -47,6 +47,14 @@ impl Selection {
 
     pub fn regions(&self) -> impl DoubleEndedIterator<Item = &Region> {
         self.regions.iter()
+    }
+
+    pub fn split_off_regions_after_first(&mut self) -> IntervalSet<Region> {
+        let Some(second_begin) = self.regions.iter().nth(1).map(Interval::begin) else { return IntervalSet::new() };
+        let (first, remaining) = self.regions.mem_take().split(&second_begin);
+
+        self.regions = first;
+        remaining
     }
 }
 

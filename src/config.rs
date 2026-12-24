@@ -100,6 +100,10 @@ impl Config {
             binding.command: "move_up"
           - keys: ["down"]
             binding.command: "move_down"
+          - keys: ["alt+x"]
+            binding.command: "split_selection"
+          - keys: ["alt+m"]
+            binding.command: "merge_selections"
           - keys: ["shift+alt+left"]
             binding:
               command: "scroll_left"

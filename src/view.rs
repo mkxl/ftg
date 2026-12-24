@@ -29,6 +29,10 @@ impl<'a> View<'a> {
         self.view_state
     }
 
+    pub const fn view_state_mut(&mut self) -> &mut ViewState {
+        self.view_state
+    }
+
     pub const fn into_view_state(self) -> &'a mut ViewState {
         self.view_state
     }

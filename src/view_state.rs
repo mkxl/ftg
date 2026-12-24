@@ -72,6 +72,35 @@ impl ViewState {
     pub fn set_active_selection(&mut self, new_active_selection: Selection) {
         self.selections.active_mut().assign(new_active_selection);
     }
+
+    pub fn split_selection(&mut self) {
+        let remaining = self.selections.active_mut().split_off_regions_after_first();
+        let added = remaining.len();
+        let after_active = self.selections.active_index() + 1;
+
+        for region in remaining {
+            self.selections.push(region.into());
+        }
+
+        // ActiveVec only appends. Move the new siblings alongside the still-active first region.
+        self.selections.as_slice_mut()[after_active..].rotate_right(added);
+    }
+
+    pub fn merge_selections(&mut self) {
+        let selections = self.selections.as_slice();
+        if selections.len() == 1 {
+            return;
+        }
+
+        // Insert the active selection last: a non-empty incoming region keeps its direction on overlap.
+        let (before, active_and_after) = selections.split_at(self.selections.active_index());
+        let (active, after) = active_and_after.split_at(1);
+        let regions = before.iter().chain(after).chain(active).flat_map(Selection::regions);
+
+        if let Some(merged) = Selection::from_regions(regions.cloned()) {
+            self.selections = ActiveVec::new(merged);
+        }
+    }
 }
 
 impl Default for ViewState {

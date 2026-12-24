@@ -1,6 +1,6 @@
 use crate::{
-    buffer_map::BufferMap, command::Command, config::Config, tabs_view_state::TabsViewState, window::Window,
-    window_render_state::WindowRenderState,
+    buffer_map::BufferMap, command::Command, config::Config, region::Region, tabs_view_state::TabsViewState,
+    window::Window, window_render_state::WindowRenderState,
 };
 use camino::Utf8Path;
 use crossterm::event::{Event as CrosstermEvent, KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
@@ -151,6 +151,66 @@ async fn key_handlers_mark_local_and_shared_redraws() {
         assert_eq!(window.should_be_redrawn(), expect_local, "{code:?}");
         assert_eq!(shared, expect_shared, "{code:?}");
     }
+}
+
+#[tokio::test]
+async fn split_move_and_merge_via_default_bindings() {
+    let (mut window, _client_socket, config) = make_window(PointU16::new(80, 24));
+    let mut buffer_map = BufferMap::new();
+    let (buffer_id, _) = buffer_map
+        .get_or_insert_from_filepath(Utf8Path::new("Cargo.toml"))
+        .await
+        .unwrap();
+
+    buffer_map
+        .get_mut(&buffer_id)
+        .unwrap()
+        .rope_mut()
+        .replace(0..0, "alpha beta gamma");
+    window.push(buffer_id, None);
+
+    let state = window
+        .tabs_view_state_mut()
+        .active_view_mut(&mut buffer_map, &config)
+        .unwrap()
+        .unwrap()
+        .into_view_state();
+
+    state.set_active_selection(Region::new(12, 2, true).into());
+    state.selections_mut().active_mut().insert(Region::new(1, 2, false));
+    state.selections_mut().active_mut().insert(Region::from_offset(8));
+
+    for (code, modifiers) in [
+        (KeyCode::Char('x'), KeyModifiers::ALT),
+        (KeyCode::Right, KeyModifiers::NONE),
+        (KeyCode::Char('m'), KeyModifiers::ALT),
+    ] {
+        let event = CrosstermEvent::Key(KeyEvent::new(code, modifiers));
+        let mut shared = false;
+        let output = window
+            .on_crossterm_event(&config, &mut buffer_map, event, &mut shared)
+            .await;
+
+        assert!(matches!(output, Output::Ok(())));
+        assert!(!shared);
+    }
+
+    let view = window
+        .tabs_view_state_mut()
+        .active_view_mut(&mut buffer_map, &config)
+        .unwrap()
+        .unwrap();
+    let selections = view.view_state().selections();
+
+    assert_eq!(selections.as_slice().len(), 1);
+    assert_eq!(
+        selections.active().regions().cloned().collect::<Vec<_>>(),
+        [
+            Region::new(2, 2, false),
+            Region::from_offset(8),
+            Region::new(12, 2, true)
+        ]
+    );
 }
 
 #[tokio::test]

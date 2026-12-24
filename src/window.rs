@@ -130,6 +130,8 @@ impl Window {
             Command::MoveForward => execute!(self, buffer_map, config, move_forward()),
             Command::MoveUp => execute!(self, buffer_map, config, move_up()),
             Command::MoveDown => execute!(self, buffer_map, config, move_down()),
+            Command::SplitSelection => execute!(self, buffer_map, config, view_state_mut().split_selection()),
+            Command::MergeSelections => execute!(self, buffer_map, config, view_state_mut().merge_selections()),
             Command::ScrollRight(count) => {
                 execute!(self, buffer_map, config, scroll_view_state_mut().scroll_right(count))
             }
@@ -289,6 +291,11 @@ impl Window {
             .await;
 
         WindowOutput::new(self.window_id, unit_output, should_redraw_all_windows)
+    }
+
+    #[cfg(test)]
+    pub const fn tabs_view_state_mut(&mut self) -> &mut TabsViewState {
+        &mut self.tabs_view_state
     }
 
     #[cfg(test)]

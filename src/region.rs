@@ -3,7 +3,7 @@ use mkutils::{Interval, Utils};
 use num::traits::ConstZero;
 use std::ops::Range;
 
-#[derive(Constructor)]
+#[derive(Clone, Constructor, Debug, Eq, PartialEq)]
 pub struct Region {
     begin: usize,
     len: usize,

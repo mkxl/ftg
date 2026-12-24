@@ -9,6 +9,8 @@ pub enum Command {
     MoveBackward,
     MoveUp,
     MoveDown,
+    SplitSelection,
+    MergeSelections,
     ScrollRight(usize),
     ScrollLeft(usize),
     ScrollUp(usize),
