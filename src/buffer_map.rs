@@ -43,7 +43,9 @@ impl BufferMap {
         let (buffer, should_load) = if let Some(buffer_id) = self.buffer_id_from_inode.get(&inode) {
             self.get(buffer_id).check_present()?.pair(false)
         } else {
-            self.add_buffer(inode, Buffer::new()).as_immut().pair(true)
+            self.add_buffer(inode, Buffer::new(filepath.some()))
+                .as_immut()
+                .pair(true)
         };
 
         buffer.buffer_id().pair(should_load).ok()

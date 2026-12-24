@@ -777,6 +777,8 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "tree-sitter-highlight",
+ "tree-sitter-rust",
  "ulid",
  "zed-sum-tree",
 ]
@@ -2876,6 +2878,16 @@ dependencies = [
 name = "tree-sitter-language"
 version = "0.1.8"
 source = "git+https://github.com/mkxl/tree-sitter?rev=2f01405#2f01405bb00ad2688734178bf6b814e821a45d06"
+
+[[package]]
+name = "tree-sitter-rust"
+version = "0.24.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "439e577dbe07423ec2582ac62c7531120dbfccfa6e5f92406f93dd271a120e45"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
 
 [[package]]
 name = "trie-rs"

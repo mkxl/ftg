@@ -124,6 +124,7 @@ impl ScrollView for View<'_> {
         let mut rope_lines = self.buffer.rope().lines(rows, cols);
         let mut row_areas = content_area.rows();
         let active_selection = self.view_state.selections().active();
+        let highlights = self.buffer.highlights();
 
         while let Some(rope_line) = rope_lines.next_line() {
             let Some(row_area) = row_areas.next() else { break };
@@ -131,10 +132,13 @@ impl ScrollView for View<'_> {
             rope_line
                 .map(|atom| {
                     let extended_grapheme = atom.extended_grapheme.is_newline().if_else(" ", atom.extended_grapheme);
-
-                    active_selection
+                    let modifier = active_selection
                         .contains_point(atom.offset.length.extended_graphemes)
-                        .if_else(Modifier::REVERSED, Modifier::empty())
+                        .if_else(Modifier::REVERSED, Modifier::empty());
+
+                    highlights
+                        .style_at(atom.offset.length.bytes)
+                        .add_modifier(modifier)
                         .stylize(extended_grapheme)
                 })
                 .collect::<RatatuiLine>()

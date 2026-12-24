@@ -7,6 +7,7 @@ mod config;
 mod region;
 mod selection;
 mod server;
+mod syntax;
 mod tabs_view;
 mod tabs_view_state;
 mod task;
