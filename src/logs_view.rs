@@ -45,6 +45,8 @@ impl LogsView<'_> {
 
         let max = self.state.max_scroll_offset();
 
+        // Once mkutils clamps both offsets on a bounds update, drop the two corrective scrolls.
+        // Keep the pre-update `at_end` check: following appended rows is a log-view decision.
         if offset.x > max.x {
             self.state.scroll_left(offset.x - max.x);
         }
