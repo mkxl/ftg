@@ -67,7 +67,7 @@ impl TabsViewState {
         self.view_state_set.cycle_prev();
     }
 
-    pub fn get_tabs_view<'a>(&'a mut self, config: &'a Config) -> TabsView<'a> {
+    pub const fn get_tabs_view<'a>(&'a mut self, config: &'a Config) -> TabsView<'a> {
         TabsView::new(config, self)
     }
 }

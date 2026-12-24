@@ -186,7 +186,7 @@ impl WindowRenderState {
 
         let tabs_view_scroll_bar_hide_time = tabs_view_state
             .get_tabs_view(config)
-            .render(frame, self.latest_window_area_set.tabs);
+            .render_tabs(frame, self.latest_window_area_set.tabs);
 
         Self::draw_color_spec(
             config.color_scheme.status_bar,

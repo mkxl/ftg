@@ -321,6 +321,90 @@ async fn showing_tabs_temporarily_reveals_new_horizontal_overflow() {
 }
 
 #[tokio::test]
+async fn tab_wheel_and_resize_preserve_the_first_visible_tab_as_tabs_are_added() {
+    let (mut window, mut client_socket, config) = make_window(PointU16::new(80, 5));
+    let mut buffers = BufferMap::new();
+    let (buffer_id, _) = buffers
+        .get_or_insert_from_filepath(Utf8Path::new("Cargo.toml"))
+        .await
+        .unwrap();
+    let mut shared = false;
+    let wheel = CrosstermEvent::Mouse(MouseEvent {
+        kind: MouseEventKind::ScrollDown,
+        column: 1,
+        row: 1,
+        modifiers: KeyModifiers::NONE,
+    });
+
+    window.push(buffer_id, Some("aaaa".into()));
+    window.push(buffer_id, Some("bbbb".into()));
+    window.on_tick(&config, &mut buffers, &[]).await;
+
+    let _initial_frame = timeout(RECV_TIMEOUT, client_socket.recv::<Vec<u8>>()).await.unwrap();
+
+    window
+        .on_crossterm_event(&config, &mut buffers, wheel.clone(), &mut shared)
+        .await;
+    window.push(buffer_id, Some("cccc".into()));
+    window.push(buffer_id, Some("dddd".into()));
+    window
+        .on_crossterm_event(&config, &mut buffers, CrosstermEvent::Resize(80, 9), &mut shared)
+        .await;
+    // Until layout, the second tab is still the last scroll stop.
+    window
+        .on_crossterm_event(&config, &mut buffers, wheel, &mut shared)
+        .await;
+    window.on_tick(&config, &mut buffers, &[]).await;
+
+    // Applying the taller viewport against the old two-tab list would instead jump back to the first tab.
+    let Output::Ok(bytes) = timeout(RECV_TIMEOUT, client_socket.recv::<Vec<u8>>()).await.unwrap() else {
+        panic!("expected a resized frame");
+    };
+    let frame = String::from_utf8(bytes).unwrap();
+
+    assert!(frame.contains("bbbb"));
+    assert!(frame.contains("cccc"));
+}
+
+#[tokio::test]
+async fn narrowing_tabs_reveals_the_horizontal_scrollbar_until_its_original_deadline() {
+    let config = Config::try_default().unwrap();
+    let mut buffers = BufferMap::new();
+    let (buffer_id, _) = buffers
+        .get_or_insert_from_filepath(Utf8Path::new("Cargo.toml"))
+        .await
+        .unwrap();
+    let mut tabs = TabsViewState::new();
+    let mut render_state = WindowRenderState::default();
+
+    tabs.push(buffer_id, Some("directory/file".into()));
+
+    let mut draw = |cols| {
+        // Start with a blank screen so even an unchanged scrollbar is present in the frame bytes.
+        let mut terminal = Terminal::new(PointU16::new(cols, 12), false).unwrap();
+        let bytes = render_state
+            .draw(&config, &mut buffers, &[], &mut tabs, &mut terminal)
+            .unwrap();
+        let has_horizontal_bar = String::from_utf8(bytes)
+            .unwrap()
+            .contains(ratatui::symbols::line::THICK_HORIZONTAL);
+
+        (has_horizontal_bar, render_state.scroll_bar_hide_time())
+    };
+
+    assert_eq!(draw(80), (false, None));
+
+    let (true, Some(deadline)) = draw(40) else {
+        panic!("expected a transient horizontal scrollbar after narrowing the pane");
+    };
+
+    assert_eq!(draw(40), (true, Some(deadline)));
+    tokio::time::sleep_until(deadline.into()).await;
+    assert_eq!(draw(40), (false, None));
+    assert_eq!(tabs.scroll_view_state().scroll_offset().x, 0);
+}
+
+#[tokio::test]
 async fn redraw_tracks_editor_and_tabs_scrollbar_expiry_independently() {
     let config = Config::try_default().unwrap();
     let mut buffer_map = BufferMap::new();

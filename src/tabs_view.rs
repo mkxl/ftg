@@ -1,4 +1,5 @@
 use crate::{config::Config, tabs_view_state::TabsViewState, ui::Ui, view_state::ViewState};
+use derive_more::Constructor;
 use mkutils::{Direction, PointI16, PointUsize, ScrollView, ScrollViewState, Utils};
 use num::traits::ConstOne;
 use ratatui::{
@@ -6,28 +7,18 @@ use ratatui::{
     layout::Rect,
     style::{Style, Styled},
 };
+use std::time::Instant;
 
+#[derive(Constructor)]
 pub struct TabsView<'a> {
     config: &'a Config,
     tabs_view_state: &'a mut TabsViewState,
 }
 
-impl<'a> TabsView<'a> {
+impl TabsView<'_> {
     const TABS_RESIZE_DELTA: PointI16 = PointI16::new(-i16::ONE, -i16::ONE);
     const TAB_HEIGHT: u16 = 4;
     const SCROLL_VECTOR: PointUsize = PointUsize::new(usize::ONE, Self::TAB_HEIGHT as usize);
-
-    pub fn new(config: &'a Config, tabs_view_state: &'a mut TabsViewState) -> Self {
-        let mut tabs_view = Self {
-            config,
-            tabs_view_state,
-        };
-
-        // NOTE-7d8ab9
-        tabs_view.set_latest_content_size();
-
-        tabs_view
-    }
 
     fn view_state_width(view_state: &ViewState) -> usize {
         mkutils::max!(
@@ -44,10 +35,20 @@ impl<'a> TabsView<'a> {
         PointUsize::new(width, height)
     }
 
-    fn set_latest_content_size(&mut self) {
+    pub fn render_tabs(&mut self, frame: &mut Frame, tabs_area: Rect) -> Option<Instant> {
         let content_size = self.get_content_size();
+        let viewport_size: PointUsize = tabs_area.as_size().into();
+        let state = self.scroll_view_state_mut();
+        let fit_at_previous_width =
+            state.max_scroll_offset().x == 0 && content_size.x <= state.latest_scroll_view_area_size().x;
 
-        self.scroll_view_state_mut().set_latest_content_size(content_size);
+        state.set_latest_sizes(content_size, viewport_size);
+
+        if fit_at_previous_width && !tabs_area.is_empty() && state.max_scroll_offset().x > 0 {
+            state.reset_latest_scroll_time();
+        }
+
+        self.render(frame, tabs_area)
     }
 
     pub fn scroll(&mut self, direction: Direction) {
