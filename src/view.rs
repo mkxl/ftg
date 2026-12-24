@@ -9,7 +9,7 @@ use ratatui::{
     style::{Modifier, Style},
     text::Line as RatatuiLine,
 };
-use std::ops::Neg;
+use std::{ops::Neg, time::Instant};
 
 #[derive(Constructor)]
 pub struct View<'a> {
@@ -100,6 +100,22 @@ impl<'a> View<'a> {
 
     pub fn line_num_width(&self) -> usize {
         self.buffer.size().y.ilog10().incremented().cast_or_max()
+    }
+
+    pub fn render_buffer(&mut self, frame: &mut Frame, buffer_area: Rect) -> Option<Instant> {
+        let state = self.scroll_view_state_mut();
+        let previously_fit = state.max_scroll_offset().x == 0;
+
+        state.set_latest_scroll_view_area_size(buffer_area.as_size().into());
+
+        let max_x = state.max_scroll_offset().x;
+
+        if (previously_fit && max_x > 0 && !buffer_area.is_empty()) || state.scroll_offset().x > max_x {
+            // A zero-distance scroll clamps the offset and starts the normal transient scrollbar timeout.
+            state.scroll_right(0_usize);
+        }
+
+        self.render(frame, buffer_area)
     }
 
     pub fn on_mouse_event(&mut self, mouse_event: MouseEvent) {

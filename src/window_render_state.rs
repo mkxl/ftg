@@ -225,7 +225,7 @@ impl WindowRenderState {
 
         Self::get_gutter(config, &view, view_area_set.gutter.height).render_to(frame, view_area_set.gutter);
 
-        let buffer_scroll_bar_hide_time = view.render(frame, view_area_set.buffer);
+        let buffer_scroll_bar_hide_time = view.render_buffer(frame, view_area_set.buffer);
 
         title.assign(view.into_view_state().title().to_cow_borrowed());
 

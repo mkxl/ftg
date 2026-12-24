@@ -196,6 +196,70 @@ async fn timed_key_command_redraws_without_another_input_event() {
 }
 
 #[tokio::test]
+async fn showing_tabs_temporarily_reveals_new_horizontal_overflow() {
+    let mut config = Config::try_default().unwrap();
+    let mut buffer_map = BufferMap::new();
+    let (buffer_id, _) = buffer_map
+        .get_or_insert_from_filepath(Utf8Path::new("Cargo.toml"))
+        .await
+        .unwrap();
+    let mut tabs = TabsViewState::new();
+    let mut render_state = WindowRenderState::default();
+
+    // With tabs visible, 20 columns go to tabs and 7 to the gutter. A 54-column line overflows by one.
+    config.theme.tabs_width_percentage = 25;
+    config.theme.gutter_padding = 3;
+    buffer_map
+        .get_mut(&buffer_id)
+        .unwrap()
+        .rope_mut()
+        .replace(0..0, &"x".repeat(54));
+    tabs.push(buffer_id, None);
+    render_state.toggle_tabs();
+
+    let draw = |state: &mut WindowRenderState, buffers: &mut BufferMap, tabs: &mut TabsViewState| {
+        // Use a fresh terminal so the output contains the full frame rather than a diff.
+        let mut terminal = Terminal::new(PointU16::new(80, 12), false).unwrap();
+        let bytes = state.draw(&config, buffers, &[], tabs, &mut terminal).unwrap();
+
+        String::from_utf8(bytes)
+            .unwrap()
+            .contains(ratatui::symbols::line::THICK_HORIZONTAL)
+    };
+
+    assert!(!draw(&mut render_state, &mut buffer_map, &mut tabs));
+    assert_eq!(render_state.scroll_bar_hide_time(), None);
+
+    render_state.toggle_tabs();
+    assert!(draw(&mut render_state, &mut buffer_map, &mut tabs));
+    let deadline = render_state.scroll_bar_hide_time().unwrap();
+
+    assert!(draw(&mut render_state, &mut buffer_map, &mut tabs));
+    assert_eq!(render_state.scroll_bar_hide_time(), Some(deadline));
+    tokio::time::sleep_until(deadline.into()).await;
+    assert!(!draw(&mut render_state, &mut buffer_map, &mut tabs));
+    assert_eq!(render_state.scroll_bar_hide_time(), None);
+
+    render_state.toggle_tabs();
+    assert!(!draw(&mut render_state, &mut buffer_map, &mut tabs));
+    render_state.toggle_tabs();
+    assert!(draw(&mut render_state, &mut buffer_map, &mut tabs));
+
+    let mut view = tabs.active_view_mut(&mut buffer_map, &config).unwrap().unwrap();
+    let scroll_state = view.scroll_view_state_mut();
+
+    assert_eq!(scroll_state.scroll_offset().x, 0);
+    assert_eq!(scroll_state.max_scroll_offset().x, 1);
+    scroll_state.scroll_right(1_usize);
+    assert_eq!(scroll_state.scroll_offset().x, 1);
+
+    render_state.toggle_tabs();
+    assert!(!draw(&mut render_state, &mut buffer_map, &mut tabs));
+    assert_eq!(render_state.scroll_bar_hide_time(), None);
+    assert_eq!(tabs.as_slice()[0].scroll_view_state().scroll_offset().x, 0);
+}
+
+#[tokio::test]
 async fn redraw_tracks_editor_and_tabs_scrollbar_expiry_independently() {
     let config = Config::try_default().unwrap();
     let mut buffer_map = BufferMap::new();
