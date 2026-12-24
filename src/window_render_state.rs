@@ -59,6 +59,8 @@ impl WindowRenderState {
     const DEFAULT_SHOW_TABS: bool = true;
     const DEFAULT_SHOW_LOGS: bool = false;
     const MAX_PERCENTAGE: u8 = 100;
+    const NO_VIEWS_LABEL: &str = "No open files";
+    const NO_VIEWS_MARK: &str = "·";
 
     pub const fn latest_window_area_set(&self) -> &WindowAreaSet {
         &self.latest_window_area_set
@@ -209,6 +211,24 @@ impl WindowRenderState {
         text.into_paragraph()
     }
 
+    fn draw_empty_view(config: &Config, frame: &mut Frame, area: Rect) {
+        if area.is_empty() {
+            return;
+        }
+
+        let label = if usize::from(area.width) >= Self::NO_VIEWS_LABEL.len() {
+            Self::NO_VIEWS_LABEL
+        } else {
+            Self::NO_VIEWS_MARK
+        };
+        let row = area.centered(Constraint::Fill(1), Constraint::Length(1));
+
+        Paragraph::new(label)
+            .centered()
+            .fg(config.gutter_fg_rgb())
+            .render_to(frame, row);
+    }
+
     fn draw_view<'a>(
         &self,
         config: &'a Config,
@@ -218,9 +238,11 @@ impl WindowRenderState {
         title: &mut Cow<'a, str>,
         frame: &mut Frame,
     ) -> Result<Option<Instant>, AnyhowError> {
-        let mut view = tabs_view_state
-            .active_view_mut(buffer_map, config)?
-            .unwrap_or(default_view);
+        let Some(mut view) = tabs_view_state.active_view_mut(buffer_map, config)? else {
+            Self::draw_empty_view(config, frame, self.latest_window_area_set.view);
+            title.assign(default_view.into_view_state().title().to_cow_borrowed());
+            return None.ok();
+        };
         let view_area_set = self.get_view_area_set(config, &view, self.latest_window_area_set.view);
 
         Self::get_gutter(config, &view, view_area_set.gutter.height).render_to(frame, view_area_set.gutter);

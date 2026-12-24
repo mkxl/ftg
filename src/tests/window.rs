@@ -270,3 +270,40 @@ fn unchanged_draw_skips_redundant_title() {
     assert!(!second_text.contains("untitled"));
     assert!(second_bytes.len() < first_bytes.len());
 }
+
+#[tokio::test]
+async fn empty_state_depends_on_window_views_not_buffer_contents() {
+    let config = Config::try_default().unwrap();
+    let mut buffer_map = BufferMap::new();
+    let (empty_buffer_id, _) = buffer_map
+        .get_or_insert_from_filepath(Utf8Path::new("Cargo.toml"))
+        .await
+        .unwrap();
+    let mut tabs = TabsViewState::new();
+    let mut render_state = WindowRenderState::default();
+    let mut terminal = Terminal::new(PointU16::new(80, 24), false).unwrap();
+
+    let no_views = render_state
+        .draw(&config, &mut buffer_map, &[], &mut tabs, &mut terminal)
+        .unwrap();
+    assert!(String::from_utf8_lossy(&no_views).contains("No open files"));
+
+    terminal.resize(1, 2).unwrap();
+    let narrow = render_state
+        .draw(&config, &mut buffer_map, &[], &mut tabs, &mut terminal)
+        .unwrap();
+    assert!(String::from_utf8_lossy(&narrow).contains('·'));
+
+    terminal.resize(1, 1).unwrap();
+    let status_only = render_state
+        .draw(&config, &mut buffer_map, &[], &mut tabs, &mut terminal)
+        .unwrap();
+    assert!(!String::from_utf8_lossy(&status_only).contains('·'));
+
+    terminal.resize(80, 24).unwrap();
+    tabs.push(empty_buffer_id, None);
+    let open_buffer = render_state
+        .draw(&config, &mut buffer_map, &[], &mut tabs, &mut terminal)
+        .unwrap();
+    assert!(!String::from_utf8_lossy(&open_buffer).contains("No open files"));
+}
