@@ -83,6 +83,7 @@ impl ViewState {
         }
 
         // ActiveVec only appends. Move the new siblings alongside the still-active first region.
+        // A mkutils insertion method that preserves the active element would avoid this rotation.
         self.selections.as_slice_mut()[after_active..].rotate_right(added);
     }
 
