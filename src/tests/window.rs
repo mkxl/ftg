@@ -20,6 +20,65 @@ fn make_window(screen_size: PointU16) -> (Window, Socket, Config) {
     (window, client_stream.convert::<Socket>(), config)
 }
 
+async fn send_key(window: &mut Window, config: &Config, buffers: &mut BufferMap, key: KeyEvent) -> bool {
+    let mut shared = false;
+    let output = window
+        .on_crossterm_event(config, buffers, CrosstermEvent::Key(key), &mut shared)
+        .await;
+
+    assert!(matches!(output, Output::Ok(())));
+    shared
+}
+
+#[tokio::test]
+async fn palette_captures_input_until_cancel_or_command_dispatch() {
+    let (mut window, _client_socket, config) = make_window(PointU16::new(80, 24));
+    let mut buffers = BufferMap::new();
+    let (id, _) = buffers
+        .get_or_insert_from_filepath(Utf8Path::new("Cargo.toml"))
+        .await
+        .unwrap();
+    let open = KeyEvent::new(KeyCode::Char('p'), KeyModifiers::CONTROL);
+    let plain = |code| KeyEvent::new(code, KeyModifiers::NONE);
+
+    window.push(id, None);
+    assert!(send_key(&mut window, &config, &mut buffers, plain(KeyCode::Char('x'))).await);
+    window.on_tick(&config, &mut buffers, &[]).await;
+    assert!(!window.should_be_redrawn());
+    assert!(!send_key(&mut window, &config, &mut buffers, open).await);
+    assert!(window.should_be_redrawn());
+    window.on_tick(&config, &mut buffers, &[]).await;
+    assert!(
+        !send_key(
+            &mut window,
+            &config,
+            &mut buffers,
+            KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL)
+        )
+        .await
+    );
+    assert!(!window.should_be_redrawn());
+    assert!(!send_key(&mut window, &config, &mut buffers, plain(KeyCode::Char('z'))).await);
+    assert!(window.should_be_redrawn());
+    assert!(!send_key(&mut window, &config, &mut buffers, plain(KeyCode::Enter)).await);
+    assert!(!send_key(&mut window, &config, &mut buffers, plain(KeyCode::Backspace)).await);
+    window.on_tick(&config, &mut buffers, &[]).await;
+    assert!(!send_key(&mut window, &config, &mut buffers, plain(KeyCode::Esc)).await);
+    assert!(window.should_be_redrawn());
+    assert_eq!(buffers.get(&id).unwrap().rope().to_string(), "x");
+
+    assert!(!send_key(&mut window, &config, &mut buffers, open).await);
+    for ch in "delete".chars() {
+        assert!(!send_key(&mut window, &config, &mut buffers, plain(KeyCode::Char(ch))).await);
+    }
+    window.on_tick(&config, &mut buffers, &[]).await;
+    assert!(send_key(&mut window, &config, &mut buffers, plain(KeyCode::Enter)).await);
+    assert!(window.should_be_redrawn());
+    assert_eq!(buffers.get(&id).unwrap().rope().to_string(), "");
+    assert!(send_key(&mut window, &config, &mut buffers, plain(KeyCode::Char('y'))).await);
+    assert_eq!(buffers.get(&id).unwrap().rope().to_string(), "y");
+}
+
 #[tokio::test]
 async fn coalesces_resize_burst_and_ignores_duplicate_resize() {
     let initial_size = PointU16::new(80, 24);

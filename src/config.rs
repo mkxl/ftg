@@ -90,6 +90,8 @@ impl Config {
           logs_view_percentage: 75
 
         key_map:
+          - keys: ["ctrl+p"]
+            binding.command: "open_command_palette"
           - keys: ["ctrl+q"]
             binding.command: "quit"
           - keys: ["left"]

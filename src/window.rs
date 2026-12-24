@@ -1,10 +1,14 @@
 use crate::{
-    buffer_map::BufferMap, command::Command, config::Config, tabs_view_state::TabsViewState,
+    buffer_map::BufferMap,
+    command::Command,
+    command_palette::{CommandPalette, PaletteAction},
+    config::Config,
+    tabs_view_state::TabsViewState,
     window_render_state::WindowRenderState,
 };
 use anyhow::Error as AnyhowError;
 use camino::Utf8PathBuf;
-use crossterm::event::{Event as CrosstermEvent, KeyCode, KeyEvent, MouseEvent};
+use crossterm::event::{Event as CrosstermEvent, KeyCode, KeyEvent, KeyEventKind, MouseEvent};
 use derive_more::Constructor;
 use futures::SinkExt;
 use mkutils::{KeyMap, KeyMapState, Output, PointU16, ScrollView, Socket, Terminal, Utils};
@@ -125,6 +129,11 @@ impl Window {
         self.mark_should_be_redrawn();
 
         match command {
+            Command::OpenCommandPalette => {
+                self.window_render_state.command_palette = CommandPalette::new(config).some();
+
+                ().output_ok()
+            }
             Command::Quit => Output::EndOk,
             Command::MoveBackward => execute!(self, buffer_map, config, move_backward()),
             Command::MoveForward => execute!(self, buffer_map, config, move_forward()),
@@ -179,6 +188,29 @@ impl Window {
         // TODO: remove at some point
         tracing::info!(?key_event);
 
+        if key_event.kind == KeyEventKind::Release {
+            return ().output_ok();
+        }
+
+        if let Some(palette) = &mut self.window_render_state.command_palette {
+            match palette.on_key_event(key_event) {
+                PaletteAction::Ignore => (),
+                PaletteAction::Redraw => self.mark_should_be_redrawn(),
+                PaletteAction::Cancel => {
+                    self.window_render_state.command_palette = None;
+                    self.mark_should_be_redrawn();
+                }
+                PaletteAction::Execute(command) => {
+                    self.window_render_state.command_palette = None;
+
+                    return self
+                        .on_command(config, buffer_map, command, should_redraw_all_windows)
+                        .await;
+                }
+            }
+            return ().output_ok();
+        }
+
         // TODO-9c5d7d: resolve [command.clone()]
         if let Some(command) = self.key_map_state.on_key_event(&config.key_map, key_event) {
             self.on_command(config, buffer_map, command.clone(), should_redraw_all_windows)
@@ -194,7 +226,7 @@ impl Window {
         buffer_map: &mut BufferMap,
         config: &Config,
     ) -> Result<(), AnyhowError> {
-        if !mouse_event.kind.is_scroll() {
+        if self.window_render_state.command_palette.is_some() || !mouse_event.kind.is_scroll() {
             return ().ok();
         }
 
@@ -251,7 +283,9 @@ impl Window {
         should_redraw_all_windows: &mut bool,
     ) -> Output<(), AnyhowError> {
         // TODO-9c5d7d
-        if let Some(command) = self.key_map_state.on_tick(&config.key_map) {
+        if self.window_render_state.command_palette.is_none()
+            && let Some(command) = self.key_map_state.on_tick(&config.key_map)
+        {
             self.on_command(config, buffer_map, command.clone(), should_redraw_all_windows)
                 .await?;
         }

@@ -3,6 +3,7 @@ mod buffer_map;
 mod cli_args;
 mod client;
 mod command;
+mod command_palette;
 mod config;
 mod region;
 mod selection;

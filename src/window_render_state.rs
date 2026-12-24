@@ -1,6 +1,7 @@
 use crate::{
     buffer::Buffer,
     buffer_map::BufferMap,
+    command_palette::CommandPalette,
     config::{ColorSpec, Config},
     tabs_view_state::TabsViewState,
     ui::Ui,
@@ -36,6 +37,8 @@ struct ViewAreaSet {
 #[derive(MkutilsDefault)]
 #[expect(clippy::struct_excessive_bools)]
 pub struct WindowRenderState {
+    pub command_palette: Option<CommandPalette>,
+
     #[default(Self::DEFAULT_SHOW_STATUS_BAR)]
     show_status_bar: bool,
 
@@ -187,6 +190,17 @@ impl WindowRenderState {
             self.latest_window_area_set.status_bar,
         );
 
+        if self.show_status_bar
+            && let Some(binding) = config
+                .key_map
+                .bindings()
+                .iter()
+                .find(|binding| binding.binding.is_open_command_palette())
+        {
+            Paragraph::new(format!("{}: Command palette", CommandPalette::shortcut(binding)))
+                .render_to(frame, self.latest_window_area_set.status_bar);
+        }
+
         tabs_view_scroll_bar_hide_time
     }
 
@@ -270,6 +284,10 @@ impl WindowRenderState {
         };
 
         self.draw_logs_view(config, latest_logs, frame);
+
+        if let Some(palette) = &self.command_palette {
+            palette.render(config, frame);
+        }
 
         ().ok()
     }
