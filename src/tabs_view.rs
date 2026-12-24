@@ -67,6 +67,8 @@ impl<'a> TabsView<'a> {
         self.scroll_view_state_mut().set_latest_scroll_view_area_size(viewport);
 
         let offset = self.scroll_view_state().scroll_offset().y;
+        // A bounds update in mkutils should leave the offset valid without refreshing the scrollbar timer.
+        // Then only activation or a page-height change needs to move the viewport to reveal a tab.
         let mut target = offset.min(self.scroll_view_state().max_scroll_offset().y);
 
         if reveal_active && let Some(index) = self.tabs_view_state.active_index() {
