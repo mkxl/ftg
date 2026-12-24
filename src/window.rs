@@ -113,7 +113,6 @@ impl Window {
         ().ok()
     }
 
-    #[expect(clippy::unused_async)]
     async fn on_command(
         &mut self,
         config: &Config,
@@ -126,6 +125,13 @@ impl Window {
 
         match command {
             Command::Quit => Output::EndOk,
+            Command::Save => {
+                if let Some(mut view) = self.tabs_view_state.active_view_mut(buffer_map, config)? {
+                    view.save().await.log_if_error().mem_drop();
+                }
+
+                ().output_ok()
+            }
             Command::MoveBackward => execute!(self, buffer_map, config, move_backward()),
             Command::MoveForward => execute!(self, buffer_map, config, move_forward()),
             Command::MoveUp => execute!(self, buffer_map, config, move_up()),

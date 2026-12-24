@@ -1,36 +1,70 @@
-use anyhow::Error as AnyhowError;
+use anyhow::{Error as AnyhowError, ensure};
 use camino::Utf8Path;
 use mkutils::{PointUsize, Rope, Utils};
-use std::io::Error as IoError;
+use std::{fs::Metadata, os::unix::fs::MetadataExt, time::SystemTime};
+use tokio::{fs::OpenOptions, io::AsyncWriteExt};
 use ulid::Ulid;
+
+#[derive(Eq, PartialEq)]
+pub struct FileVersion {
+    device: u64,
+    inode: u64,
+    len: u64,
+    modified: SystemTime,
+}
+
+impl FileVersion {
+    pub fn from_metadata(metadata: &Metadata) -> Result<Self, AnyhowError> {
+        ensure!(metadata.is_file(), "not a regular file");
+
+        Self {
+            device: metadata.dev(),
+            inode: metadata.ino(),
+            len: metadata.len(),
+            modified: metadata.modified()?,
+        }
+        .ok()
+    }
+}
 
 pub struct Buffer {
     buffer_id: Ulid,
     rope: Rope,
+    file_version: Option<FileVersion>,
 }
 
 impl Buffer {
-    const CONTEXT_READ_FILEPATH_TEXT: &str = "read filepath text";
-
-    fn from_rope(rope: Rope) -> Self {
+    pub fn new() -> Self {
         let buffer_id = Ulid::new();
 
-        Self { buffer_id, rope }
+        Self {
+            buffer_id,
+            rope: Rope::new(),
+            file_version: None,
+        }
     }
 
-    pub fn new() -> Self {
-        Self::from_rope(Rope::new())
+    pub const fn is_loaded(&self) -> bool {
+        self.file_version.is_some()
     }
 
-    async fn rope_from_filepath_impl(filepath: &Utf8Path) -> Result<Rope, IoError> {
-        filepath.open_async().await?.buf_reader_async().to_rope_async().await
-    }
+    pub async fn save(&mut self, filepath: &Utf8Path) -> Result<(), AnyhowError> {
+        let Some(version) = &self.file_version else { anyhow::bail!("buffer has not finished loading") };
+        let mut file = OpenOptions::open(OpenOptions::new().read(true).write(true), filepath).await?;
+        let current_version = FileVersion::from_metadata(&file.metadata().await?)?;
 
-    // TODO: use the mkutils context attribute macro here
-    pub async fn rope_from_filepath(filepath: &Utf8Path) -> Result<Rope, AnyhowError> {
-        Self::rope_from_filepath_impl(filepath)
-            .await
-            .context_path(Self::CONTEXT_READ_FILEPATH_TEXT, filepath)
+        ensure!(*version == current_version, "file has changed on disk");
+
+        // Write through the checked handle to preserve hard links. Only shorten after all bytes were written.
+        let text = self.rope.to_string();
+
+        file.write_all(text.as_bytes()).await?;
+        file.flush().await?;
+        file.set_len(u64::try_from(text.len())?).await?;
+        file.sync_data().await?;
+        self.file_version = FileVersion::from_metadata(&file.metadata().await?)?.some();
+
+        ().ok()
     }
 
     pub const fn buffer_id(&self) -> Ulid {
@@ -53,7 +87,8 @@ impl Buffer {
         size
     }
 
-    pub fn set_rope(&mut self, rope: Rope) {
+    pub fn finish_loading(&mut self, rope: Rope, version: FileVersion) {
         self.rope = rope;
+        self.file_version = version.some();
     }
 }

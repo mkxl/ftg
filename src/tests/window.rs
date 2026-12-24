@@ -12,7 +12,7 @@ use tokio::{net::UnixStream, time::timeout};
 
 const RECV_TIMEOUT: Duration = Duration::from_millis(50);
 
-fn make_window(screen_size: PointU16) -> (Window, Socket, Config) {
+pub(super) fn make_window(screen_size: PointU16) -> (Window, Socket, Config) {
     let (server_stream, client_stream) = UnixStream::pair().unwrap();
     let config = Config::try_default().unwrap();
     let window = Window::new(server_stream.convert::<Socket>(), screen_size, &config.key_map).unwrap();

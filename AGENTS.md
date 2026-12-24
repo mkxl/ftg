@@ -24,6 +24,7 @@
 - The built-in default config is defined as inline MKL via `indoc::indoc!` in `Config::try_default` (`src/config.rs`) and parsed with `to_value_from_mkl_slice`; update it with any config schema/key binding changes.
 - User config is loaded with `--config-file` as MKL (`to_value_from_mkl_reader`) and must deserialize into `Config` in `src/config.rs`.
 - Editor commands are serde-tagged as snake_case in `src/command.rs`; command enum changes must match MKL `binding.command` values.
+- `save` (Ctrl+S) writes the active view's file in place so symlinks, hard links, and inode-based buffer lookup keep working. File buffers accept edits and saves only after a successful load. The event handler awaits each save before processing further edits or saves; a missing or changed target or write error is logged without closing the window.
 - Logging is configured via `LoggingArgs` (`--log-file`, `--tokio-console`, `--tokio-console-port`); JSON logging is enabled (defaulting to stderr in `serve` mode and a random temp file in embedded-server `connect` mode).
 
 ## Style Guide

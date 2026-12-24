@@ -92,6 +92,8 @@ impl Config {
         key_map:
           - keys: ["ctrl+q"]
             binding.command: "quit"
+          - keys: ["ctrl+s"]
+            binding.command: "save"
           - keys: ["left"]
             binding.command: "move_backward"
           - keys: ["right"]

@@ -1,4 +1,5 @@
 use crate::{buffer::Buffer, config::Config, region::Region, selection::Selection, view_state::ViewState};
+use anyhow::{Context, Error as AnyhowError};
 use crossterm::event::MouseEvent;
 use derive_more::Constructor;
 use mkutils::{Interval, PointIsize, PointUsize, Rope, ScrollView, ScrollViewState, Utils};
@@ -69,6 +70,10 @@ impl<'a> View<'a> {
     }
 
     pub fn replace(&mut self, text: &str) {
+        if !self.buffer.is_loaded() {
+            return;
+        }
+
         let (buffer_rope, active_selection) = self.buffer_rope_and_active_selection();
 
         for region in active_selection.regions().rev() {
@@ -79,6 +84,10 @@ impl<'a> View<'a> {
     }
 
     pub fn delete(&mut self) {
+        if !self.buffer.is_loaded() {
+            return;
+        }
+
         let (buffer_rope, active_selection) = self.buffer_rope_and_active_selection();
         let mut new_regions = Vec::new();
 
@@ -118,6 +127,12 @@ impl<'a> View<'a> {
         {
             scroll_view_state.reset_latest_scroll_time();
         }
+    }
+
+    pub async fn save(&mut self) -> Result<(), AnyhowError> {
+        let filepath = self.view_state.abs_filepath().context("buffer has no file path")?;
+
+        self.buffer.save(filepath).await.context_path("save file", filepath)
     }
 
     pub fn on_mouse_event(&mut self, mouse_event: MouseEvent) {

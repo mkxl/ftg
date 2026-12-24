@@ -1,5 +1,5 @@
 use crate::{region::Region, selection::Selection};
-use camino::Utf8PathBuf;
+use camino::{Utf8Path, Utf8PathBuf};
 use mkutils::{ActiveVec, ScrollViewState, ScrollWhen, Utils};
 use std::{borrow::Cow, time::Duration};
 use ulid::Ulid;
@@ -59,6 +59,10 @@ impl ViewState {
         self.abs_filepath
             .as_ref()
             .map_or(Self::DEFAULT_TITLE, Utf8PathBuf::file_name_or_self)
+    }
+
+    pub fn abs_filepath(&self) -> Option<&Utf8Path> {
+        self.abs_filepath.as_deref()
     }
 
     pub fn filepath_title(&self) -> Cow<'_, str> {

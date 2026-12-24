@@ -219,7 +219,7 @@ impl Server {
                 self.buffer_map
                     .get_mut(&buffer_loaded.buffer_id)
                     .check_present()?
-                    .set_rope(buffer_loaded.rope);
+                    .finish_loading(buffer_loaded.rope, buffer_loaded.file_version);
                 self.window_map.mark_all_windows_should_be_redrawn();
             }
         }
