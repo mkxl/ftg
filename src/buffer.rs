@@ -45,7 +45,7 @@ impl Buffer {
         &mut self.rope
     }
 
-    pub fn size(&self) -> PointUsize {
+    pub fn content_size(&self) -> PointUsize {
         let mut size = self.rope.size();
 
         size.y.increment();
