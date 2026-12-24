@@ -18,7 +18,7 @@ derive_more = { version = "2.1.1", features = ["add", "constructor", "from", "is
 futures = "0.3.31"
 indoc = "2.0.7"
 lits = "0.3.1"
-mkutils = { version = "0.1.219", features = ["async", "logging", "serde", "tui", "unstable"] }
+mkutils = { version = "0.1.220", features = ["async", "logging", "serde", "tui", "unstable"] }
 num = "0.4.3"
 palette = { version = "0.7.6", features = ["serde"] }
 ratatui = { version = "0.30.0", features = ["serde"] }
@@ -28,6 +28,9 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.22", features = ["json", "valuable"] }
 ulid = { version = "1.2.1", features = ["serde"] }
 zed-sum-tree = "0.2.0"
+
+[dev-dependencies]
+vt100 = "0.18.1"
 
 [lints.rust]
 warnings = "deny"

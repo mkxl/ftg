@@ -778,6 +778,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "ulid",
+ "vt100",
  "zed-sum-tree",
 ]
 
@@ -1393,9 +1394,9 @@ dependencies = [
 
 [[package]]
 name = "mkutils"
-version = "0.1.219"
+version = "0.1.220"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cffe4a48d82c315da017837440cfeda20b48ca9621a3b126be3cf4fcf9ce0352"
+checksum = "10369769e28ad9f90d2ea0c0581d4def338a04e92c87e9ec7b4f52bbc60ba578"
 dependencies = [
  "anyhow",
  "arrayvec",
@@ -1434,9 +1435,9 @@ dependencies = [
 
 [[package]]
 name = "mkutils-macros"
-version = "0.1.219"
+version = "0.1.220"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cf2313e3f22138fc1ebb5ffb9f2cd6742a61d7e5e5f66d11af4c87c1302427a3"
+checksum = "c7aa3ef622972d25ec337347d662ab8d72649c2d08906da31c46ea991c425631"
 dependencies = [
  "heck",
  "proc-macro2",
@@ -3061,6 +3062,27 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "vt100"
+version = "0.18.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eb05cdd19ae8707bf6a0a269972c07e6358103a7079faec749dec318a5b3dc23"
+dependencies = [
+ "itoa",
+ "unicode-width",
+ "vte",
+]
+
+[[package]]
+name = "vte"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a5924018406ce0063cd67f8e008104968b74b563ee1b85dde3ed1f7cb87d3dbd"
+dependencies = [
+ "arrayvec",
+ "memchr",
+]
 
 [[package]]
 name = "vtparse"
