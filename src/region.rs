@@ -3,7 +3,7 @@ use mkutils::{Interval, Utils};
 use num::traits::ConstZero;
 use std::ops::Range;
 
-#[derive(Constructor)]
+#[derive(Clone, Constructor)]
 pub struct Region {
     begin: usize,
     len: usize,
@@ -24,6 +24,16 @@ impl Region {
         let begin = self.begin.saturating_add_signed(count);
 
         Self::new(begin, self.len, self.is_forward)
+    }
+
+    pub fn cursor(&self) -> usize {
+        self.is_forward.if_else(self.end(), self.begin)
+    }
+
+    pub fn clamped_to_buffer(&self, limit: usize) -> Self {
+        let begin = self.begin.min(limit);
+
+        Self::new(begin, self.end().min(limit) - begin, self.is_forward)
     }
 
     #[expect(dead_code)]

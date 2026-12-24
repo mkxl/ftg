@@ -1,17 +1,15 @@
 use crate::{buffer::Buffer, config::Config, region::Region, selection::Selection, view_state::ViewState};
 use crossterm::event::MouseEvent;
-use derive_more::Constructor;
-use mkutils::{Interval, PointIsize, PointUsize, Rope, ScrollView, ScrollViewState, Utils};
-use num::traits::{ConstOne, ConstZero};
+use mkutils::{Interval, PointIsize, PointUsize, ScrollView, ScrollViewState, Utils};
+use num::traits::ConstOne;
 use ratatui::{
     Frame,
     layout::Rect,
     style::{Modifier, Style},
-    text::Line as RatatuiLine,
+    text::{Line as RatatuiLine, Span},
 };
 use std::ops::Neg;
 
-#[derive(Constructor)]
 pub struct View<'a> {
     view_state: &'a mut ViewState,
     buffer: &'a mut Buffer,
@@ -20,6 +18,20 @@ pub struct View<'a> {
 
 impl<'a> View<'a> {
     const SCROLL_COUNT: PointUsize = PointUsize::new(usize::ONE, usize::ONE);
+
+    pub fn new(view_state: &'a mut ViewState, buffer: &'a mut Buffer, config: &'a Config) -> Self {
+        // Another view can shorten or undo this shared buffer between two events.
+        view_state
+            .selections_mut()
+            .active_mut()
+            .clamp(buffer.rope().len_extended_graphemes());
+
+        Self {
+            view_state,
+            buffer,
+            config,
+        }
+    }
 
     pub const fn buffer(&self) -> &Buffer {
         self.buffer
@@ -35,10 +47,16 @@ impl<'a> View<'a> {
 
     pub fn move_forward(&mut self) {
         self.view_state.selections_mut().active_mut().translate(isize::ONE);
+        self.view_state
+            .selections_mut()
+            .active_mut()
+            .clamp(self.buffer.rope().len_extended_graphemes());
+        self.view_state.follow_cursor = true;
     }
 
     pub fn move_backward(&mut self) {
         self.view_state.selections_mut().active_mut().translate(-isize::ONE);
+        self.view_state.follow_cursor = true;
     }
 
     fn move_with(&mut self, point_offset: PointIsize) {
@@ -47,7 +65,9 @@ impl<'a> View<'a> {
             let count = offset.text_summary.length.extended_graphemes.cast_or_max::<isize>();
             let count = offset.is_forward.if_else(count, count.neg());
 
-            region.translated(count)
+            region
+                .translated(count)
+                .clamped_to_buffer(self.buffer.rope().len_extended_graphemes())
         };
         let new_regions = self.view_state.selections().active().regions().map(translated);
 
@@ -64,37 +84,26 @@ impl<'a> View<'a> {
         self.move_with(isize::ONE.into_point_y());
     }
 
-    pub fn buffer_rope_and_active_selection(&mut self) -> (&mut Rope, &mut Selection) {
-        (self.buffer.rope_mut(), self.view_state.selections_mut().active_mut())
-    }
-
     pub fn replace(&mut self, text: &str) {
-        let (buffer_rope, active_selection) = self.buffer_rope_and_active_selection();
-
-        for region in active_selection.regions().rev() {
-            buffer_rope.replace(region.range(), text);
-        }
-
-        active_selection.translate(text.extended_graphemes().count().cast_or_max());
+        self.buffer
+            .edit(self.view_state.selections_mut().active_mut(), Some(text));
+        self.view_state.follow_cursor = true;
     }
 
     pub fn delete(&mut self) {
-        let (buffer_rope, active_selection) = self.buffer_rope_and_active_selection();
-        let mut new_regions = Vec::new();
+        self.buffer.edit(self.view_state.selections_mut().active_mut(), None);
+        self.view_state.follow_cursor = true;
+    }
 
-        for region in active_selection.regions().rev() {
-            let delete_range = if region.is_empty() && !region.begins_at(&usize::ZERO) {
-                region.translated(-isize::ONE).expanded(isize::ONE).range()
-            } else {
-                region.range()
-            };
-
-            buffer_rope.delete(delete_range);
-            new_regions.push(region.begin().decremented().into());
+    pub fn undo(&mut self) {
+        if let Some(selection) = self.buffer.undo() {
+            self.view_state.set_active_selection(selection);
         }
+    }
 
-        if let Some(new_active_selection) = Selection::from_regions(new_regions) {
-            self.view_state.set_active_selection(new_active_selection);
+    pub fn redo(&mut self) {
+        if let Some(selection) = self.buffer.redo() {
+            self.view_state.set_active_selection(selection);
         }
     }
 
@@ -103,8 +112,91 @@ impl<'a> View<'a> {
     }
 
     pub fn on_mouse_event(&mut self, mouse_event: MouseEvent) {
+        self.manual_scroll().on_scroll(mouse_event.kind, Self::SCROLL_COUNT);
+    }
+
+    pub fn manual_scroll(&mut self) -> &mut ScrollViewState {
+        self.view_state.follow_cursor = false;
         self.scroll_view_state_mut()
-            .on_scroll(mouse_event.kind, Self::SCROLL_COUNT);
+    }
+
+    fn display_grapheme(grapheme: &str) -> &str {
+        (grapheme.is_newline() || grapheme == "\t").if_else(" ", grapheme)
+    }
+
+    // The rope scrolls by grapheme, whereas the editor width is in terminal cells.
+    fn cursor_left_edge(&self, cursor: PointUsize, width: usize, left: usize) -> usize {
+        let start = left.clamp((cursor.x + 1).saturating_sub(width), cursor.x);
+        let mut lines = self.buffer.rope().lines(cursor.y..cursor.y + 1, start..cursor.x + 1);
+        let widths = lines
+            .next_line()
+            .into_iter()
+            .flatten()
+            .map(|atom| Span::raw(Self::display_grapheme(atom.extended_grapheme)).width())
+            .collect::<Vec<_>>();
+        // EOF has no atom but the insertion caret still takes one cell.
+        let mut cells = usize::from(widths.len() <= cursor.x - start);
+
+        for (index, span_width) in widths.into_iter().enumerate().rev() {
+            cells += span_width;
+            if cells > width {
+                return (start + index + 1).min(cursor.x);
+            }
+        }
+
+        start
+    }
+
+    pub fn prepare_viewport(&mut self, area: Rect) {
+        let size = self.buffer.size();
+        let offset = self.scroll_view_state().scroll_offset();
+        let scroll = self.scroll_view_state_mut();
+
+        scroll.set_latest_content_size(size);
+        scroll.set_latest_scroll_view_area_size(area.as_size().into());
+
+        if area.is_empty() {
+            return;
+        }
+
+        let max = scroll.max_scroll_offset();
+        let mut left = offset.x.min(max.x);
+        let mut top = offset.y.min(max.y);
+
+        let cursor_index = self
+            .view_state
+            .selections()
+            .active()
+            .regions()
+            .next()
+            .map(Region::cursor);
+
+        if self.view_state.follow_cursor
+            && let Some(index) = cursor_index
+        {
+            let cursor = self.buffer.rope().point_from_index(index);
+
+            left = self.cursor_left_edge(cursor, area.width.into(), left);
+            top = top.clamp((cursor.y + 1).saturating_sub(area.height.into()), cursor.y);
+
+            // Wide graphemes can require scrolling farther than the grapheme-count size implies.
+            let size = PointUsize::new(size.x.max(left + usize::from(area.width)), size.y);
+
+            self.scroll_view_state_mut().set_latest_content_size(size);
+        }
+
+        let scroll = self.scroll_view_state_mut();
+
+        if left > offset.x {
+            scroll.scroll_right(left - offset.x);
+        } else if left < offset.x {
+            scroll.scroll_left(offset.x - left);
+        }
+        if top > offset.y {
+            scroll.scroll_down(top - offset.y);
+        } else if top < offset.y {
+            scroll.scroll_up(offset.y - top);
+        }
     }
 }
 
@@ -121,24 +213,37 @@ impl ScrollView for View<'_> {
         let scroll_offset = self.scroll_view_state().scroll_offset();
         let rows = scroll_offset.y.range_from_len(content_area.height.into());
         let cols = scroll_offset.x.range_from_len(content_area.width.into());
-        let mut rope_lines = self.buffer.rope().lines(rows, cols);
-        let mut row_areas = content_area.rows();
+        let rope = self.buffer.rope();
         let active_selection = self.view_state.selections().active();
 
-        while let Some(rope_line) = rope_lines.next_line() {
-            let Some(row_area) = row_areas.next() else { break };
+        for (row, row_area) in rows
+            .take_while(|row| *row <= rope.len_newlines())
+            .zip(content_area.rows())
+        {
+            let mut atoms = rope.atoms_at_line(row);
+            let mut rope_line = atoms.line();
 
-            rope_line
+            rope_line.advance(cols.start);
+            let mut line = rope_line
+                .take(cols.len())
                 .map(|atom| {
-                    let extended_grapheme = atom.extended_grapheme.is_newline().if_else(" ", atom.extended_grapheme);
+                    let extended_grapheme = Self::display_grapheme(atom.extended_grapheme);
 
                     active_selection
                         .contains_point(atom.offset.length.extended_graphemes)
                         .if_else(Modifier::REVERSED, Modifier::empty())
                         .stylize(extended_grapheme)
                 })
-                .collect::<RatatuiLine>()
-                .render_to(frame, row_area);
+                .collect::<RatatuiLine>();
+
+            if row == rope.len_newlines()
+                && cols.contains(&rope.line_lengths().last)
+                && active_selection.contains_point(rope.len_extended_graphemes())
+            {
+                line.push_span(Modifier::REVERSED.stylize(" "));
+            }
+
+            line.render_to(frame, row_area);
         }
     }
 

@@ -1,8 +1,9 @@
 use crate::region::Region;
-use mkutils::{IntervalSet, Utils};
+use mkutils::{Interval, IntervalSet, Utils};
 
 // NOTE: there is no direct [From<...>] implementation because we want to
 // enforce that selections are non-empty
+#[derive(Clone)]
 pub struct Selection {
     regions: IntervalSet<Region>,
 }
@@ -47,6 +48,14 @@ impl Selection {
 
     pub fn regions(&self) -> impl DoubleEndedIterator<Item = &Region> {
         self.regions.iter()
+    }
+
+    pub fn clamp(&mut self, limit: usize) {
+        if self.regions.last().is_some_and(|region| region.end() > limit) {
+            for region in self.regions.mem_take() {
+                self.insert(region.clamped_to_buffer(limit));
+            }
+        }
     }
 }
 

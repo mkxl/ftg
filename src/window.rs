@@ -7,7 +7,7 @@ use camino::Utf8PathBuf;
 use crossterm::event::{Event as CrosstermEvent, KeyCode, KeyEvent, MouseEvent};
 use derive_more::Constructor;
 use futures::SinkExt;
-use mkutils::{KeyMap, KeyMapState, Output, PointU16, ScrollView, Socket, Terminal, Utils};
+use mkutils::{KeyMap, KeyMapState, Output, PointU16, Socket, Terminal, Utils};
 #[cfg(test)]
 use std::time::Instant;
 use std::{io::Error as IoError, ops::BitOrAssign};
@@ -121,7 +121,10 @@ impl Window {
         command: Command,
         should_redraw_all_windows: &mut bool,
     ) -> Output<(), AnyhowError> {
-        should_redraw_all_windows.bitor_assign(command.is_delete());
+        should_redraw_all_windows.bitor_assign(matches!(
+            command,
+            Command::Delete | Command::InsertNewline | Command::InsertTab | Command::Undo | Command::Redo
+        ));
         self.mark_should_be_redrawn();
 
         match command {
@@ -131,18 +134,22 @@ impl Window {
             Command::MoveUp => execute!(self, buffer_map, config, move_up()),
             Command::MoveDown => execute!(self, buffer_map, config, move_down()),
             Command::ScrollRight(count) => {
-                execute!(self, buffer_map, config, scroll_view_state_mut().scroll_right(count))
+                execute!(self, buffer_map, config, manual_scroll().scroll_right(count))
             }
             Command::ScrollLeft(count) => {
-                execute!(self, buffer_map, config, scroll_view_state_mut().scroll_left(count))
+                execute!(self, buffer_map, config, manual_scroll().scroll_left(count))
             }
             Command::ScrollUp(count) => {
-                execute!(self, buffer_map, config, scroll_view_state_mut().scroll_up(count))
+                execute!(self, buffer_map, config, manual_scroll().scroll_up(count))
             }
             Command::ScrollDown(count) => {
-                execute!(self, buffer_map, config, scroll_view_state_mut().scroll_down(count))
+                execute!(self, buffer_map, config, manual_scroll().scroll_down(count))
             }
             Command::Delete => execute!(self, buffer_map, config, delete()),
+            Command::InsertNewline => execute!(self, buffer_map, config, replace("\n")),
+            Command::InsertTab => execute!(self, buffer_map, config, replace("\t")),
+            Command::Undo => execute!(self, buffer_map, config, undo()),
+            Command::Redo => execute!(self, buffer_map, config, redo()),
             Command::ToggleStatusBar => self.window_render_state.toggle_status_bar().output_ok(),
             Command::ToggleGutter => self.window_render_state.toggle_gutter().output_ok(),
             Command::ToggleTabs => self.window_render_state.toggle_tabs().output_ok(),

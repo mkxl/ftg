@@ -9,6 +9,7 @@ pub struct ViewState {
     abs_filepath: Option<Utf8PathBuf>,
     selections: ActiveVec<Selection>,
     scroll_view_state: ScrollViewState,
+    pub follow_cursor: bool,
 }
 
 impl ViewState {
@@ -28,6 +29,7 @@ impl ViewState {
             abs_filepath,
             selections,
             scroll_view_state,
+            follow_cursor: false,
         }
     }
 
@@ -71,6 +73,7 @@ impl ViewState {
 
     pub fn set_active_selection(&mut self, new_active_selection: Selection) {
         self.selections.active_mut().assign(new_active_selection);
+        self.follow_cursor = true;
     }
 }
 

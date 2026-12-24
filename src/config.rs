@@ -118,6 +118,14 @@ impl Config {
               args: 5
           - keys: ["backspace"]
             binding.command: "delete"
+          - keys: ["enter"]
+            binding.command: "insert_newline"
+          - keys: ["tab"]
+            binding.command: "insert_tab"
+          - keys: ["ctrl+z"]
+            binding.command: "undo"
+          - keys: ["ctrl+y"]
+            binding.command: "redo"
           - keys: ["alt+s"]
             binding.command: "toggle_status_bar"
           - keys: ["alt+g"]

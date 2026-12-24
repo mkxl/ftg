@@ -19,6 +19,8 @@
 ## Config And Commands
 - The built-in default config is defined as inline MKL via `indoc::indoc!` in `Config::try_default` (`src/config.rs`) and parsed with `to_value_from_mkl_slice`; update it with any config schema/key binding changes.
 - User config is loaded with `--config-file` as MKL (`to_value_from_mkl_reader`) and must deserialize into `Config` in `src/config.rs`.
+- `Buffer` owns a bounded, shared undo/redo history. Text changes go through `Buffer::edit`; `set_rope` establishes a new load baseline. Each edit records the active multi-region selection and a structurally shared rope snapshot.
+- Before drawing the gutter and editor, `View::prepare_viewport` uses the actual buffer rectangle to follow the first region's cursor. Keyboard and mouse scrolling go through `View::manual_scroll` to suspend following.
 - Editor commands are serde-tagged as snake_case in `src/command.rs`; command enum changes must match MKL `binding.command` values.
 - Logging is configured via `LoggingArgs` (`--log-file`, `--tokio-console`, `--tokio-console-port`); JSON logging is enabled (defaulting to stderr in `serve` mode and a random temp file in embedded-server `connect` mode).
 

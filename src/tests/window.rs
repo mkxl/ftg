@@ -154,6 +154,35 @@ async fn key_handlers_mark_local_and_shared_redraws() {
 }
 
 #[tokio::test]
+async fn default_insertion_and_history_bindings_edit_the_shared_buffer() {
+    let (mut window, _socket, config) = make_window(PointU16::new(80, 24));
+    let mut buffers = BufferMap::new();
+    let (id, _) = buffers
+        .get_or_insert_from_filepath(Utf8Path::new("Cargo.toml"))
+        .await
+        .unwrap();
+
+    window.push(id, None);
+
+    for (code, modifiers, text) in [
+        (KeyCode::Enter, KeyModifiers::NONE, "\n"),
+        (KeyCode::Tab, KeyModifiers::NONE, "\n\t"),
+        (KeyCode::Char('z'), KeyModifiers::CONTROL, "\n"),
+        (KeyCode::Char('y'), KeyModifiers::CONTROL, "\n\t"),
+    ] {
+        let event = CrosstermEvent::Key(KeyEvent::new(code, modifiers));
+        let mut shared = false;
+        let output = window
+            .on_crossterm_event(&config, &mut buffers, event, &mut shared)
+            .await;
+
+        assert!(matches!(output, Output::Ok(())));
+        assert!(shared);
+        assert_eq!(buffers.get(&id).unwrap().rope().to_string(), text);
+    }
+}
+
+#[tokio::test]
 async fn timed_key_command_redraws_without_another_input_event() {
     let mut config = Config::try_default().unwrap();
     let prefix = KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE);

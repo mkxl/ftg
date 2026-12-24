@@ -223,6 +223,7 @@ impl WindowRenderState {
             .unwrap_or(default_view);
         let view_area_set = self.get_view_area_set(config, &view, self.latest_window_area_set.view);
 
+        view.prepare_viewport(view_area_set.buffer);
         Self::get_gutter(config, &view, view_area_set.gutter.height).render_to(frame, view_area_set.gutter);
 
         let buffer_scroll_bar_hide_time = view.render(frame, view_area_set.buffer);
