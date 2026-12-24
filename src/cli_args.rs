@@ -1,14 +1,16 @@
 use crate::{
     client::Client,
+    log_store::LogStore,
     server::{Connect, Server},
 };
 use anyhow::Error as AnyhowError;
 use camino::Utf8PathBuf;
 use clap::{Args, Parser, Subcommand};
+use console_subscriber::ConsoleLayer;
 use derive_more::From;
-use mkutils::{LogStore, Logging, Utils};
+use mkutils::{Logging, Utils};
 use std::{fs::File, io::Error as IoError};
-use tracing_subscriber::fmt::writer::MakeWriterExt;
+use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 #[derive(Args)]
 struct Serve;
@@ -32,8 +34,6 @@ pub struct LoggingArgs {
 }
 
 impl LoggingArgs {
-    const LOGGING_JSON_ENABLED: bool = true;
-
     pub fn get_log_file_or_else<E>(
         &self,
         get_default_log_file: impl FnOnce() -> Result<File, E>,
@@ -50,17 +50,17 @@ impl LoggingArgs {
     }
 
     pub fn init_logging(&self, log_file: File, log_store_limit: usize) -> LogStore {
-        let [writer_log_store, reader_log_store] = LogStore::new(log_store_limit).repeated();
-        let writer = log_file.and(writer_log_store);
-        let logging = Logging::default()
-            .with_json_enabled(Self::LOGGING_JSON_ENABLED)
-            .with_tokio_console_port(self.tokio_console_port)
-            .with_tokio_console_enabled(self.tokio_console_enabled)
-            .with_writer(writer);
+        let log_store = LogStore::new(log_store_limit);
+        let subscriber = tracing_subscriber::registry().with(log_store.file_layer(log_file));
+        let console_layer = self.tokio_console_enabled.then(|| {
+            ConsoleLayer::builder()
+                .server_addr((Logging::DEFAULT_TOKIO_CONSOLE_IP_ADDR, self.tokio_console_port))
+                .spawn()
+        });
 
-        logging.init();
+        subscriber.with(console_layer).init();
 
-        reader_log_store
+        log_store
     }
 }
 

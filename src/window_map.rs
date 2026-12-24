@@ -1,6 +1,7 @@
 use crate::{
     buffer_map::BufferMap,
     config::Config,
+    log_store::LogEvent,
     window::{Window, WindowCrosstermEvent, WindowOutput},
 };
 use mkutils::Utils;
@@ -57,7 +58,7 @@ impl WindowMap {
         &mut self,
         config: &Config,
         buffer_map: &mut BufferMap,
-        latest_logs: &[String],
+        latest_logs: &[LogEvent],
     ) -> Vec<WindowOutput> {
         self.window_map
             .values_mut()

@@ -249,6 +249,26 @@ async fn redraw_tracks_editor_and_tabs_scrollbar_expiry_independently() {
 }
 
 #[test]
+fn logs_view_renders_pretty_json_on_separate_rows() {
+    let config = Config::try_default().unwrap();
+    let mut buffer_map = BufferMap::new();
+    let mut tabs = TabsViewState::new();
+    let mut state = WindowRenderState::default();
+    let mut terminal = Terminal::new(PointU16::new(40, 20), false).unwrap();
+    let event = serde_json::json!({"fields": {"first": "long enough to fill a row", "second": true}});
+
+    state.toggle_logs();
+
+    let bytes = state
+        .draw(&config, &mut buffer_map, &[event.into()], &mut tabs, &mut terminal)
+        .unwrap();
+    let output = String::from_utf8_lossy(&bytes);
+
+    // In compact JSON the second field is outside this window's width.
+    assert!(output.contains("\"second\": true"));
+}
+
+#[test]
 fn unchanged_draw_skips_redundant_title() {
     let config = Config::try_default().unwrap();
     let mut buffer_map = BufferMap::new();

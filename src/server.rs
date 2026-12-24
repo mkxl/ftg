@@ -2,6 +2,7 @@ use crate::{
     buffer_map::BufferMap,
     cli_args::LoggingArgs,
     config::Config,
+    log_store::{LogEvent, LogStore},
     task::{LoadBuffer, TaskOutput},
     task_queue::TaskQueue,
     window::{Window, WindowCrosstermEvent, WindowOutput},
@@ -10,7 +11,7 @@ use crate::{
 use anyhow::{Context, Error as AnyhowError};
 use camino::{Utf8Path, Utf8PathBuf};
 use clap::Args;
-use mkutils::{LogStore, Output, PointU16, Screen, Socket, Utils};
+use mkutils::{Output, PointU16, Screen, Socket, Utils};
 use serde::{Deserialize, Serialize};
 use std::{fs::File, io::Error as IoError, ops::BitOrAssign, time::Duration};
 use tokio::{
@@ -36,7 +37,7 @@ pub struct Server {
     buffer_map: BufferMap,
     window_map: WindowMap,
     task_queue: TaskQueue,
-    latest_logs: Vec<String>,
+    latest_logs: Vec<LogEvent>,
 }
 
 impl Server {
@@ -191,7 +192,7 @@ impl Server {
     }
 
     async fn on_tick(&mut self) -> Result<(), AnyhowError> {
-        if self.window_map.any_logs_view_is_visible() && self.latest_logs.update(self.log_store.read().await?) {
+        if self.window_map.any_logs_view_is_visible() && self.log_store.refresh(&mut self.latest_logs) {
             self.window_map.mark_all_windows_with_logs_should_be_redrawn();
         }
 

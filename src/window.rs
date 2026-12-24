@@ -1,5 +1,5 @@
 use crate::{
-    buffer_map::BufferMap, command::Command, config::Config, tabs_view_state::TabsViewState,
+    buffer_map::BufferMap, command::Command, config::Config, log_store::LogEvent, tabs_view_state::TabsViewState,
     window_render_state::WindowRenderState,
 };
 use anyhow::Error as AnyhowError;
@@ -247,7 +247,7 @@ impl Window {
         &mut self,
         config: &Config,
         buffer_map: &mut BufferMap,
-        latest_logs: &[String],
+        latest_logs: &[LogEvent],
         should_redraw_all_windows: &mut bool,
     ) -> Output<(), AnyhowError> {
         // TODO-9c5d7d
@@ -281,7 +281,7 @@ impl Window {
         &mut self,
         config: &Config,
         buffer_map: &mut BufferMap,
-        latest_logs: &[String],
+        latest_logs: &[LogEvent],
     ) -> WindowOutput {
         let mut should_redraw_all_windows = false;
         let unit_output = self

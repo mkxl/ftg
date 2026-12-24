@@ -2,6 +2,7 @@ use crate::{
     buffer::Buffer,
     buffer_map::BufferMap,
     config::{ColorSpec, Config},
+    log_store::LogEvent,
     tabs_view_state::TabsViewState,
     ui::Ui,
     view::View,
@@ -232,16 +233,21 @@ impl WindowRenderState {
         buffer_scroll_bar_hide_time.ok()
     }
 
-    fn draw_logs_view(&self, config: &Config, latest_logs: &[String], frame: &mut Frame) {
+    fn draw_logs_view(&self, config: &Config, latest_logs: &[LogEvent], frame: &mut Frame) {
         if !self.logs_view_is_visible() {
             return;
         }
 
-        Self::draw_color_spec(config.color_scheme.main, frame, self.latest_window_area_set.logs);
-        latest_logs
-            .pipe_into(Paragraph::new)
-            .block(Ui::rounded_bordered_block())
-            .render_to(frame, self.latest_window_area_set.logs);
+        let area = self.latest_window_area_set.logs;
+        let block = Ui::rounded_bordered_block();
+        let lines = latest_logs
+            .iter()
+            .flat_map(|event| Text::from(format!("{event:#}")).lines)
+            .take(usize::from(block.inner(area).height))
+            .collect::<Vec<_>>();
+
+        Self::draw_color_spec(config.color_scheme.main, frame, area);
+        Paragraph::new(lines).block(block).render_to(frame, area);
     }
 
     #[expect(clippy::too_many_arguments)]
@@ -249,7 +255,7 @@ impl WindowRenderState {
         &mut self,
         config: &'a Config,
         buffer_map: &'a mut BufferMap,
-        latest_logs: &[String],
+        latest_logs: &[LogEvent],
         tabs_view_state: &'a mut TabsViewState,
         default_view: View<'a>,
         title: &mut Cow<'a, str>,
@@ -278,7 +284,7 @@ impl WindowRenderState {
         &mut self,
         config: &Config,
         buffer_map: &mut BufferMap,
-        latest_logs: &[String],
+        latest_logs: &[LogEvent],
         tabs_view_state: &mut TabsViewState,
         terminal: &mut Terminal,
     ) -> Result<Vec<u8>, AnyhowError> {

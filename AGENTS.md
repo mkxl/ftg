@@ -21,6 +21,7 @@
 - User config is loaded with `--config-file` as MKL (`to_value_from_mkl_reader`) and must deserialize into `Config` in `src/config.rs`.
 - Editor commands are serde-tagged as snake_case in `src/command.rs`; command enum changes must match MKL `binding.command` values.
 - Logging is configured via `LoggingArgs` (`--log-file`, `--tokio-console`, `--tokio-console-port`); JSON logging is enabled (defaulting to stderr in `serve` mode and a random temp file in embedded-server `connect` mode).
+- `src/log_store.rs` captures typed tracing event fields as JSON before writing compact JSON lines. The same filtered events (including span creation/close) feed a bounded history of the latest `log_store_limit` events; the logs view takes a snapshot on change and pretty-prints visible rows. A zero limit disables history only.
 
 ## Style Guide
 - Separate runs of assignments (including `let` bindings) from runs of standalone function or method calls with a blank line.
