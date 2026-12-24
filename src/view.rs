@@ -5,9 +5,9 @@ use mkutils::{Interval, PointIsize, PointUsize, Rope, ScrollView, ScrollViewStat
 use num::traits::{ConstOne, ConstZero};
 use ratatui::{
     Frame,
-    layout::Rect,
+    layout::{Position, Rect},
     style::{Modifier, Style},
-    text::Line as RatatuiLine,
+    text::{Line as RatatuiLine, Span},
 };
 use std::ops::Neg;
 
@@ -100,6 +100,34 @@ impl<'a> View<'a> {
 
     pub fn line_num_width(&self) -> usize {
         self.buffer.size().y.ilog10().incremented().cast_or_max()
+    }
+
+    fn point_to_index(&self, position: Position, buffer_area: Rect) -> usize {
+        let scroll_offset = self.scroll_view_state().scroll_offset();
+        let row = scroll_offset.y.saturating_add((position.y - buffer_area.y).into());
+        let mut column = usize::from(position.x - buffer_area.x);
+        let mut atoms = self.buffer.rope().atoms_at_line(row);
+
+        // Horizontal scrolling skips graphemes; the mouse counts terminal cells from there.
+        atoms.advance_within_line(scroll_offset.x).into_ok_err();
+
+        for atom in atoms.line().take(buffer_area.width.into()) {
+            let width = Span::raw(atom.extended_grapheme).width();
+
+            if atom.extended_grapheme.is_newline() || column < width {
+                return atom.offset.length.extended_graphemes;
+            }
+
+            column -= width;
+        }
+
+        atoms.offset().length.extended_graphemes
+    }
+
+    pub fn place_cursor(&mut self, position: Position, buffer_area: Rect) {
+        let index = self.point_to_index(position, buffer_area);
+
+        self.view_state.set_active_selection(Region::from_offset(index).into());
     }
 
     pub fn on_mouse_event(&mut self, mouse_event: MouseEvent) {

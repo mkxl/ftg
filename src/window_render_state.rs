@@ -24,6 +24,7 @@ pub struct WindowAreaSet {
     pub background: Rect,
     pub tabs: Rect,
     pub view: Rect,
+    pub buffer: Rect,
     pub status_bar: Rect,
     pub logs: Rect,
 }
@@ -139,6 +140,7 @@ impl WindowRenderState {
             background,
             tabs,
             view,
+            buffer: Rect::default(),
             status_bar,
             logs,
         }
@@ -210,7 +212,7 @@ impl WindowRenderState {
     }
 
     fn draw_view<'a>(
-        &self,
+        &mut self,
         config: &'a Config,
         buffer_map: &'a mut BufferMap,
         tabs_view_state: &'a mut TabsViewState,
@@ -222,6 +224,8 @@ impl WindowRenderState {
             .active_view_mut(buffer_map, config)?
             .unwrap_or(default_view);
         let view_area_set = self.get_view_area_set(config, &view, self.latest_window_area_set.view);
+
+        self.latest_window_area_set.buffer = view_area_set.buffer;
 
         Self::get_gutter(config, &view, view_area_set.gutter.height).render_to(frame, view_area_set.gutter);
 

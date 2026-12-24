@@ -4,7 +4,7 @@ use crate::{
 };
 use anyhow::Error as AnyhowError;
 use camino::Utf8PathBuf;
-use crossterm::event::{Event as CrosstermEvent, KeyCode, KeyEvent, MouseEvent};
+use crossterm::event::{Event as CrosstermEvent, KeyCode, KeyEvent, MouseButton, MouseEvent, MouseEventKind};
 use derive_more::Constructor;
 use futures::SinkExt;
 use mkutils::{KeyMap, KeyMapState, Output, PointU16, ScrollView, Socket, Terminal, Utils};
@@ -194,12 +194,21 @@ impl Window {
         buffer_map: &mut BufferMap,
         config: &Config,
     ) -> Result<(), AnyhowError> {
-        if !mouse_event.kind.is_scroll() {
-            return ().ok();
-        }
-
         let position = (mouse_event.column, mouse_event.row).into();
         let latest_window_area_set = self.window_render_state.latest_window_area_set();
+
+        if !mouse_event.kind.is_scroll() {
+            if mouse_event.kind == MouseEventKind::Down(MouseButton::Left)
+                && latest_window_area_set.buffer.contains(position)
+                && !latest_window_area_set.logs.contains(position)
+                && let Some(mut view) = self.tabs_view_state.active_view_mut(buffer_map, config)?
+            {
+                view.place_cursor(position, latest_window_area_set.buffer);
+                self.mark_should_be_redrawn();
+            }
+
+            return ().ok();
+        }
 
         if latest_window_area_set.tabs.contains(position) {
             self.tabs_view_state

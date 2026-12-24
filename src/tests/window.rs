@@ -3,7 +3,9 @@ use crate::{
     window_render_state::WindowRenderState,
 };
 use camino::Utf8Path;
-use crossterm::event::{Event as CrosstermEvent, KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
+use crossterm::event::{
+    Event as CrosstermEvent, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
 use mkutils::{
     KeyBinding, KeyMapState, Output, PointU16, ScrollView, ScrollViewState, ScrollWhen, Socket, Terminal, Utils,
 };
@@ -118,6 +120,75 @@ async fn mouse_move_does_not_invalidate_while_scroll_does() {
     assert!(!should_redraw_all_windows);
     window.on_tick(&config, &mut buffer_map, &[]).await;
     assert!(window.scroll_bar_hide_time().is_none());
+}
+
+#[tokio::test]
+async fn left_click_targets_only_visible_editor_content() {
+    let (mut window, _client_socket, config) = make_window(PointU16::new(80, 24));
+    let mut buffer_map = BufferMap::new();
+    let (id, _) = buffer_map
+        .get_or_insert_from_filepath(Utf8Path::new("Cargo.toml"))
+        .await
+        .unwrap();
+    let mut shared = false;
+    let left = MouseEventKind::Down(MouseButton::Left);
+
+    buffer_map.get_mut(&id).unwrap().set_rope("first\nsecond".into());
+    window.push(id, None);
+    window.on_tick(&config, &mut buffer_map, &[]).await;
+
+    // Default layout: 20 tab columns, 7 gutter columns, status bar on row 23.
+    for (column, row, kind, handled) in [
+        (19, 1, left, false),
+        (26, 1, left, false),
+        (27, 23, left, false),
+        (80, 1, left, false),
+        (28, 1, MouseEventKind::Moved, false),
+        (28, 1, MouseEventKind::Up(MouseButton::Left), false),
+        (28, 1, MouseEventKind::Down(MouseButton::Right), false),
+        (28, 1, left, true),
+    ] {
+        let mouse = MouseEvent {
+            column,
+            row,
+            kind,
+            modifiers: KeyModifiers::NONE,
+        };
+
+        window
+            .on_crossterm_event(&config, &mut buffer_map, CrosstermEvent::Mouse(mouse), &mut shared)
+            .await;
+        assert_eq!(window.should_be_redrawn(), handled);
+        assert!(!shared);
+    }
+
+    let show_logs = KeyEvent::new(KeyCode::Char('l'), KeyModifiers::ALT);
+    let covered_click = MouseEvent {
+        column: 40,
+        row: 12,
+        kind: left,
+        modifiers: KeyModifiers::NONE,
+    };
+    let insert = KeyEvent::new(KeyCode::Char('!'), KeyModifiers::NONE);
+
+    window
+        .on_crossterm_event(&config, &mut buffer_map, CrosstermEvent::Key(show_logs), &mut shared)
+        .await;
+    window.on_tick(&config, &mut buffer_map, &[]).await;
+    assert!(window.logs_view_is_visible());
+    window
+        .on_crossterm_event(
+            &config,
+            &mut buffer_map,
+            CrosstermEvent::Mouse(covered_click),
+            &mut shared,
+        )
+        .await;
+    assert!(!window.should_be_redrawn());
+    window
+        .on_crossterm_event(&config, &mut buffer_map, CrosstermEvent::Key(insert), &mut shared)
+        .await;
+    assert_eq!(buffer_map.get(&id).unwrap().rope().to_string(), "first\ns!econd");
 }
 
 #[tokio::test]
