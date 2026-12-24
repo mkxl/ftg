@@ -196,6 +196,113 @@ async fn timed_key_command_redraws_without_another_input_event() {
 }
 
 #[tokio::test]
+async fn overlay_captures_wheel_over_tabs_and_editor_and_keyboard_scrolls() {
+    let (mut window, mut client, config) = make_window(PointU16::new(80, 24));
+    let mut buffers = BufferMap::new();
+    let (id, _) = buffers
+        .get_or_insert_from_filepath(Utf8Path::new("Cargo.toml"))
+        .await
+        .unwrap();
+    let logs: Vec<_> = ('A'..='Z').map(|letter| format!("{letter}{letter}{letter}")).collect();
+    let toggle = CrosstermEvent::Key(KeyEvent::new(KeyCode::Char('l'), KeyModifiers::ALT));
+
+    buffers
+        .get_mut(&id)
+        .unwrap()
+        .rope_mut()
+        .replace(0..0, &"line\n".repeat(40));
+    for _ in 0..8 {
+        window.push(id, None);
+    }
+
+    let wheel = |column, row| {
+        CrosstermEvent::Mouse(MouseEvent {
+            kind: MouseEventKind::ScrollDown,
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        })
+    };
+    let scroll_key = CrosstermEvent::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT | KeyModifiers::ALT));
+
+    for (event, last_visible_row) in [
+        (toggle.clone(), "PPP"),
+        (wheel(10, 3), "QQQ"),  // top-left overlay border, over the tabs
+        (wheel(40, 10), "RRR"), // over the editor
+        (scroll_key, "WWW"),
+    ] {
+        let mut shared = false;
+
+        window
+            .on_crossterm_event(&config, &mut buffers, event, &mut shared)
+            .await;
+        assert!(!shared);
+        assert!(window.should_be_redrawn());
+        window.on_tick(&config, &mut buffers, &logs).await;
+
+        let Output::Ok(bytes) = timeout(RECV_TIMEOUT, client.recv::<Vec<u8>>()).await.unwrap() else {
+            panic!("expected an overlay redraw");
+        };
+
+        assert!(String::from_utf8_lossy(&bytes).contains(last_visible_row));
+    }
+
+    assert!(window.scroll_bar_hide_time().is_some());
+    window
+        .on_crossterm_event(&config, &mut buffers, toggle.clone(), &mut false)
+        .await;
+    window.on_tick(&config, &mut buffers, &logs).await;
+    assert!(
+        window.scroll_bar_hide_time().is_none(),
+        "a covered view received a scroll"
+    );
+
+    // Scrolling outside the open overlay still reaches the exposed editor.
+    window
+        .on_crossterm_event(&config, &mut buffers, toggle.clone(), &mut false)
+        .await;
+    window
+        .on_crossterm_event(&config, &mut buffers, wheel(78, 10), &mut false)
+        .await;
+    window
+        .on_crossterm_event(&config, &mut buffers, toggle, &mut false)
+        .await;
+    window.on_tick(&config, &mut buffers, &logs).await;
+    assert!(window.scroll_bar_hide_time().is_some());
+}
+
+#[tokio::test]
+async fn visible_log_bar_expires_and_redraws_without_input() {
+    let (mut window, mut client, config) = make_window(PointU16::new(80, 24));
+    let mut buffers = BufferMap::new();
+    let logs = ["x".repeat(80)];
+
+    for key in [
+        KeyEvent::new(KeyCode::Char('l'), KeyModifiers::ALT),
+        KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT | KeyModifiers::ALT),
+    ] {
+        window
+            .on_crossterm_event(&config, &mut buffers, CrosstermEvent::Key(key), &mut false)
+            .await;
+        window.on_tick(&config, &mut buffers, &logs).await;
+        assert!(matches!(
+            timeout(RECV_TIMEOUT, client.recv::<Vec<u8>>()).await.unwrap(),
+            Output::Ok(_)
+        ));
+    }
+
+    let deadline = window.scroll_bar_hide_time().unwrap();
+
+    assert!(!window.should_be_redrawn());
+    tokio::time::sleep_until(deadline.into()).await;
+    window.on_tick(&config, &mut buffers, &logs).await;
+    assert!(window.scroll_bar_hide_time().is_none());
+    assert!(
+        matches!(timeout(RECV_TIMEOUT, client.recv::<Vec<u8>>()).await.unwrap(), Output::Ok(bytes) if !bytes.is_empty())
+    );
+}
+
+#[tokio::test]
 async fn redraw_tracks_editor_and_tabs_scrollbar_expiry_independently() {
     let config = Config::try_default().unwrap();
     let mut buffer_map = BufferMap::new();

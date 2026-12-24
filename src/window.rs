@@ -4,10 +4,10 @@ use crate::{
 };
 use anyhow::Error as AnyhowError;
 use camino::Utf8PathBuf;
-use crossterm::event::{Event as CrosstermEvent, KeyCode, KeyEvent, MouseEvent};
+use crossterm::event::{Event as CrosstermEvent, KeyCode, KeyEvent, MouseEvent, MouseEventKind};
 use derive_more::Constructor;
 use futures::SinkExt;
-use mkutils::{KeyMap, KeyMapState, Output, PointU16, ScrollView, Socket, Terminal, Utils};
+use mkutils::{KeyMap, KeyMapState, Output, PointU16, PointUsize, Socket, Terminal, Utils};
 #[cfg(test)]
 use std::time::Instant;
 use std::{io::Error as IoError, ops::BitOrAssign};
@@ -99,6 +99,26 @@ impl Window {
         self.should_be_redrawn.set_false();
     }
 
+    fn scroll(
+        &mut self,
+        config: &Config,
+        buffer_map: &mut BufferMap,
+        kind: MouseEventKind,
+        count: usize,
+    ) -> Output<(), AnyhowError> {
+        let state = if self.logs_view_is_visible() {
+            self.window_render_state.logs_scroll_state_mut()
+        } else if let Some(view) = self.tabs_view_state.active_view_mut(buffer_map, config)? {
+            view.into_view_state().scroll_view_state_mut()
+        } else {
+            return ().output_ok();
+        };
+
+        state.on_scroll(kind, PointUsize::new(count, count));
+
+        ().output_ok()
+    }
+
     fn apply_pending_terminal_resize(&mut self) -> Result<(), IoError> {
         // NOTE-803f31: using [self.termianl_size.update(pending_terminal_size)] in the if condition would cache the
         // new size even if [self.terminal.resize()] fails and isn't actually resized
@@ -130,18 +150,10 @@ impl Window {
             Command::MoveForward => execute!(self, buffer_map, config, move_forward()),
             Command::MoveUp => execute!(self, buffer_map, config, move_up()),
             Command::MoveDown => execute!(self, buffer_map, config, move_down()),
-            Command::ScrollRight(count) => {
-                execute!(self, buffer_map, config, scroll_view_state_mut().scroll_right(count))
-            }
-            Command::ScrollLeft(count) => {
-                execute!(self, buffer_map, config, scroll_view_state_mut().scroll_left(count))
-            }
-            Command::ScrollUp(count) => {
-                execute!(self, buffer_map, config, scroll_view_state_mut().scroll_up(count))
-            }
-            Command::ScrollDown(count) => {
-                execute!(self, buffer_map, config, scroll_view_state_mut().scroll_down(count))
-            }
+            Command::ScrollRight(count) => self.scroll(config, buffer_map, MouseEventKind::ScrollRight, count),
+            Command::ScrollLeft(count) => self.scroll(config, buffer_map, MouseEventKind::ScrollLeft, count),
+            Command::ScrollUp(count) => self.scroll(config, buffer_map, MouseEventKind::ScrollUp, count),
+            Command::ScrollDown(count) => self.scroll(config, buffer_map, MouseEventKind::ScrollDown, count),
             Command::Delete => execute!(self, buffer_map, config, delete()),
             Command::ToggleStatusBar => self.window_render_state.toggle_status_bar().output_ok(),
             Command::ToggleGutter => self.window_render_state.toggle_gutter().output_ok(),
@@ -201,7 +213,12 @@ impl Window {
         let position = (mouse_event.column, mouse_event.row).into();
         let latest_window_area_set = self.window_render_state.latest_window_area_set();
 
-        if latest_window_area_set.tabs.contains(position) {
+        if self.logs_view_is_visible() && latest_window_area_set.logs.contains(position) {
+            self.window_render_state
+                .logs_scroll_state_mut()
+                .on_scroll(mouse_event.kind, PointUsize::new(1, 1));
+            self.mark_should_be_redrawn();
+        } else if latest_window_area_set.tabs.contains(position) {
             self.tabs_view_state
                 .get_tabs_view(config)
                 .on_mouse_event(mouse_event)

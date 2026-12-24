@@ -2,13 +2,14 @@ use crate::{
     buffer::Buffer,
     buffer_map::BufferMap,
     config::{ColorSpec, Config},
+    logs_view::LogsView,
     tabs_view_state::TabsViewState,
     ui::Ui,
     view::View,
     view_state::ViewState,
 };
 use anyhow::Error as AnyhowError;
-use mkutils::{Default as MkutilsDefault, ScrollView, Terminal, Utils};
+use mkutils::{Default as MkutilsDefault, ScrollView, ScrollViewState, ScrollWhen, Terminal, Utils};
 use num::traits::{ConstOne, ConstZero, SaturatingMul};
 use ratatui::{
     Frame,
@@ -48,6 +49,9 @@ pub struct WindowRenderState {
     #[default(Self::DEFAULT_SHOW_LOGS)]
     show_logs: bool,
 
+    #[default(ScrollViewState::new(ScrollWhen::ForLargeContent, ViewState::RENDER_SCROLL_BARS_TIMEOUT))]
+    logs_scroll_state: ScrollViewState,
+
     latest_window_area_set: WindowAreaSet,
     latest_title: String,
     scroll_bar_hide_time: Option<Instant>,
@@ -75,6 +79,10 @@ impl WindowRenderState {
 
     pub const fn logs_view_is_visible(&self) -> bool {
         self.show_logs
+    }
+
+    pub const fn logs_scroll_state_mut(&mut self) -> &mut ScrollViewState {
+        &mut self.logs_scroll_state
     }
 
     pub const fn toggle_status_bar(&mut self) {
@@ -128,11 +136,8 @@ impl WindowRenderState {
         let tabs_width = self.get_tabs_width(config, non_status_bar_area);
         let [tabs, view] = [Constraint::Length(tabs_width), Constraint::Fill(u16::ONE)]
             .layout_areas(Direction::Horizontal, non_status_bar_area);
-        let [logs_horizontal_constraint, logs_vertical_constraint] = self
-            .show_logs
-            .if_else(config.theme.logs_view_percentage, u8::ZERO)
-            .pipe_into(Self::as_ratio)
-            .repeated();
+        let [logs_horizontal_constraint, logs_vertical_constraint] =
+            config.theme.logs_view_percentage.pipe_into(Self::as_ratio).repeated();
         let logs = background.centered(logs_horizontal_constraint, logs_vertical_constraint);
 
         WindowAreaSet {
@@ -232,16 +237,22 @@ impl WindowRenderState {
         buffer_scroll_bar_hide_time.ok()
     }
 
-    fn draw_logs_view(&self, config: &Config, latest_logs: &[String], frame: &mut Frame) {
+    fn draw_logs_view(&mut self, config: &Config, latest_logs: &[String], frame: &mut Frame) -> Option<Instant> {
         if !self.logs_view_is_visible() {
-            return;
+            return None;
         }
 
-        Self::draw_color_spec(config.color_scheme.main, frame, self.latest_window_area_set.logs);
-        latest_logs
-            .pipe_into(Paragraph::new)
-            .block(Ui::rounded_bordered_block())
-            .render_to(frame, self.latest_window_area_set.logs);
+        let area = self.latest_window_area_set.logs;
+        let block = Ui::rounded_bordered_block();
+        let viewport = block.inner(area);
+
+        Self::draw_color_spec(config.color_scheme.main, frame, area);
+
+        let hide_time = LogsView::new(&mut self.logs_scroll_state, latest_logs, config).render(frame, viewport);
+
+        block.render_to(frame, area);
+
+        hide_time
     }
 
     #[expect(clippy::too_many_arguments)]
@@ -261,15 +272,15 @@ impl WindowRenderState {
         let buffer_scroll_bar_hide_time =
             self.draw_view(config, buffer_map, tabs_view_state, default_view, title, frame)?;
 
-        self.scroll_bar_hide_time = if let (Some(tabs_view_scroll_bar_hide_time), Some(buffer_scroll_bar_hide_time)) =
-            (tabs_view_scroll_bar_hide_time, buffer_scroll_bar_hide_time)
-        {
-            tabs_view_scroll_bar_hide_time.min(buffer_scroll_bar_hide_time).some()
-        } else {
-            tabs_view_scroll_bar_hide_time.or(buffer_scroll_bar_hide_time)
-        };
-
-        self.draw_logs_view(config, latest_logs, frame);
+        let logs_scroll_bar_hide_time = self.draw_logs_view(config, latest_logs, frame);
+        self.scroll_bar_hide_time = [
+            tabs_view_scroll_bar_hide_time,
+            buffer_scroll_bar_hide_time,
+            logs_scroll_bar_hide_time,
+        ]
+        .into_iter()
+        .flatten()
+        .min();
 
         ().ok()
     }
