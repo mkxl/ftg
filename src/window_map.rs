@@ -29,6 +29,22 @@ impl WindowMap {
         self.window_map.remove(window_id);
     }
 
+    pub fn any_logs_view_is_visible(&self) -> bool {
+        self.window_map.values().any(Window::logs_view_is_visible)
+    }
+
+    pub fn mark_all_windows_should_be_redrawn(&mut self) {
+        self.window_map.values_mut().for_each(Window::mark_should_be_redrawn);
+    }
+
+    pub fn mark_all_windows_with_logs_should_be_redrawn(&mut self) {
+        // NOTE: [Window::logs_view_is_visible] can't be used in [filter()] as [filter()] passes [&&mut Window]
+        self.window_map
+            .values_mut()
+            .filter(|window| window.logs_view_is_visible())
+            .for_each(Window::mark_should_be_redrawn);
+    }
+
     pub async fn next_window_crossterm_event(&mut self) -> WindowCrosstermEvent {
         self.window_map
             .values_mut()

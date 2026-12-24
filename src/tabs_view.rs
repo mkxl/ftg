@@ -75,16 +75,15 @@ impl ScrollView for TabsView<'_> {
         let scroll_offset = self.scroll_view_state().scroll_offset();
         let tab_offset = scroll_offset.y.saturating_div(Self::TAB_HEIGHT.into());
         let enumerated_view_states = self.tabs_view_state.as_slice().iter().enumerate().skip(tab_offset);
+        let num_visible_tabs = tabs_area.height.div_ceil(Self::TAB_HEIGHT).into();
+        let enumerated_enumerated_view_states = enumerated_view_states.enumerated::<u16>().take(num_visible_tabs);
 
-        for (view_state_render_index, (view_state_actual_index, view_state)) in
-            enumerated_view_states.enumerated::<u16>()
-        {
-            let tab_y = Self::TAB_HEIGHT * view_state_render_index;
+        for (view_state_render_index, (view_state_actual_index, view_state)) in enumerated_enumerated_view_states {
+            let tab_y_offset = Self::TAB_HEIGHT.saturating_mul(view_state_render_index);
+            let tab_y = tabs_area.y.saturating_add(tab_y_offset);
             let tab_area = Rect::new(tab_x, tab_y, tab_width, Self::TAB_HEIGHT);
-            let tab_is_active = view_state_actual_index
-                .convert::<usize>()
-                .some()
-                .eq(&self.tabs_view_state.active_index());
+            let tab_is_active =
+                self.tabs_view_state.active_index() == view_state_actual_index.convert::<usize>().some();
             let tab_color_scheme = self.config.color_scheme.tabs.get(tab_is_active);
             let title_line = view_state
                 .title()

@@ -1,7 +1,7 @@
 # AGENTS.md
 
 ## Commands
-- Use the pinned nightly toolchain from `rust-toolchain.toml` (`nightly-2026-06-01`, edition 2024); do not assume stable Rust works.
+- Use the pinned nightly toolchain from `rust-toolchain.toml` (`nightly-2026-12-16`, edition 2024); do not assume stable Rust works.
 - Fast verification: `cargo fmt --check`, `cargo clippy --all-targets --all-features`, then `cargo test`.
 - Unit tests live in separate test modules under `src/tests/` (rooted at `src/tests.rs` via `#[cfg(test)] mod tests;` in `src/main.rs`), rather than inline alongside production modules, and run via `cargo test`.
 - Optional Nix entrypoint: `nix develop` provides the pinned Rust toolchain (via `github:mkxl/flake-rs` using `oxalica/rust-overlay` from `rust-toolchain.toml`, no manual `sha256` needed; run `nix flake update flake-rs` if bumping to a newer date not yet in `flake.lock`); `nix build` builds the crate via crane.
@@ -11,7 +11,9 @@
 - Default CLI behavior is connect mode: no subcommand calls `Client::connect`; `ftg serve` runs only the server.
 - The client starts a server automatically if `/tmp/ftg.socket` is not accepting connections, waits 25 ms, then connects.
 - The server always binds `/tmp/ftg.socket` and removes an existing socket path before binding.
-- Runtime flow is `Server` -> `WindowMap`/`BufferMap` -> `Window` -> `ViewStateSet`/`View`; terminal redraw happens on a 15 ms tick in `Server::step`.
+- Runtime flow is `Server` -> `WindowMap`/`BufferMap` -> `Window` -> `ViewStateSet`/`View`; a 15 ms tick in `Server::step` handles key-map timing, refreshes logs only when a window is showing logs, and redraws only invalidated windows or elapsed UI deadlines.
+- Resize events are coalesced per window and applied immediately before its next draw (ignoring unchanged dimensions); the render interval uses `MissedTickBehavior::Skip` instead of replaying overdue frames, and unchanged draws suppress redundant title commands and empty socket writes.
+- Each draw records the earliest scrollbar hide time returned by `mkutils::ScrollView::render()` for the tabs and active editor. The window redraws when that time arrives and recomputes it from the new frame.
 - Finite one-shot background work (such as buffer loading) is modeled as data-driven `Task` / `TaskOutput` enums wrapping payload structs (`LoadBuffer`, `BufferLoaded`) in `src/task.rs` and scheduled via `TaskQueue` in `src/task_queue.rs` (`push_task` / `get_next_task_output`, bounded by `config.max_concurrency` clamped to at least 1), with completed outputs applied on the main loop in `Server::on_task_output`.
 
 ## Config And Commands
@@ -21,6 +23,7 @@
 - Logging is configured via `LoggingArgs` (`--log-file`, `--tokio-console`, `--tokio-console-port`); JSON logging is enabled (defaulting to stderr in `serve` mode and a random temp file in embedded-server `connect` mode).
 
 ## Style Guide
+- Separate runs of assignments (including `let` bindings) from runs of standalone function or method calls with a blank line.
 - Follow the existing `mkutils::Utils` extension style for small conversions and control flow (`.ok()`, `.some()`, `.output_ok()`, `.check_present()?`, `.pipe_into(...)`) instead of spelling out obvious `Ok(...)`/`Some(...)` wrappers.
 - Keep module-local behavior in inherent `impl` blocks with small private helpers and `const` names for fixed labels, durations, and defaults.
 - New collection/state holder types commonly expose `empty()` constructors; use `derive_more::Constructor` when the code needs a field-wise `new` constructor.
