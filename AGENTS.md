@@ -3,6 +3,7 @@
 ## Commands
 - For routine verification, run `lint` from the repository root. Its Rust workflow formats in place, runs Clippy across all targets and feature combinations, and runs tests using `cargo +nightly`.
 - For builds requiring the exact project toolchain, use `rust-toolchain.toml` (`nightly-2026-12-16`, edition 2024); `lint` uses the rolling nightly instead.
+- `cargo test scroll_after_edit` exercises edits followed by keyboard or wheel scrolling before the next window tick.
 - Unit tests live in separate test modules under `src/tests/` (rooted at `src/tests.rs` via `#[cfg(test)] mod tests;` in `src/main.rs`), rather than inline alongside production modules, and run via `cargo test`.
 - `cargo test --test scroll_offset` exercises the simultaneous edit/resize edge case through a window draw without starting a server.
 - `cargo test gutter_scroll` checks the rendered manifest row after default keyboard, wheel and gutter-toggle events, using a terminal emulator on the window socket output.
@@ -15,11 +16,13 @@
 - The server always binds `/tmp/ftg.socket` and removes an existing socket path before binding.
 - Runtime flow is `Server` -> `WindowMap`/`BufferMap` -> `Window` -> `ViewStateSet`/`View`; a 15 ms tick in `Server::step` handles key-map timing, refreshes logs only when a window is showing logs, and redraws only invalidated windows or elapsed UI deadlines.
 - Resize events are coalesced per window and applied immediately before its next draw (ignoring unchanged dimensions); the render interval uses `MissedTickBehavior::Skip` instead of replaying overdue frames, and unchanged draws suppress redundant title commands and empty socket writes.
+- `Window::on_view_action` dispatches cursor movement, deletion, and scrolling to the active editor view. Only `ViewAction::Scroll` refreshes scroll bounds. It passes the latest pending terminal size (or the applied size) to `WindowRenderState::get_buffer_area`, which uses the same tab, status-bar, and gutter layout as drawing without consuming the pending resize.
+- Keyboard scroll commands pass a `mkutils::Direction` and count to the active editor. Wheel input converts to a direction once and chooses the editor or tab list using the last drawn window areas; calculating new editor bounds must not replace those hit targets. The editor uses `ScrollViewState::scroll`; the tab list uses `scroll_along_axis` for a one-column horizontal step or one tab-height vertical step.
 - Each draw records the earliest scrollbar hide time returned by `mkutils::ScrollView::render()` for the tabs and active editor. The window redraws when that time arrives and recomputes it from the new frame.
 - When the editor viewport narrows enough to clip previously fitting text (for example, when showing tabs), the horizontal scrollbar appears for its normal timeout. Widening the viewport clamps the horizontal offset to the new scroll range.
 - `View::update_scroll_view_state` passes the buffer content size and final viewport size together to `mkutils::ScrollViewState::set_latest_sizes` before the gutter or editor reads the offset. Keep view lookup free of size updates: clamping against the old viewport can discard an offset that would be valid after layout.
 - `Buffer::content_size` reads the longest line from `Rope::size()` and adds one to the newline count for the editor's last row. mkutils 0.1.220 includes lines that span chunks in the rope summary, so ftg needs no separate width cache.
-- The editor resets the scrollbar timer only when the current content width fits the old viewport but exceeds the new, nonempty viewport. Two limitations remain: the rope width counts graphemes rather than terminal cells, and editor scroll input before a redraw uses the last drawn bounds.
+- When refreshing bounds, the editor resets the scrollbar timer only when the current content width fits the old viewport but exceeds the new, nonempty viewport. The rope width counts graphemes rather than terminal cells.
 - Finite one-shot background work (such as buffer loading) is modeled as data-driven `Task` / `TaskOutput` enums wrapping payload structs (`LoadBuffer`, `BufferLoaded`) in `src/task.rs` and scheduled via `TaskQueue` in `src/task_queue.rs` (`push_task` / `get_next_task_output`, bounded by `config.max_concurrency` clamped to at least 1), with completed outputs applied on the main loop in `Server::on_task_output`.
 
 ## Config And Commands

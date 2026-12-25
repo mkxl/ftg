@@ -1,3 +1,5 @@
+mod scroll_after_edit;
+
 use crate::{
     buffer::Buffer, buffer_map::BufferMap, command::Command, config::Config, tabs_view_state::TabsViewState,
     window::Window, window_render_state::WindowRenderState,

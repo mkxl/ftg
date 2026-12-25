@@ -21,7 +21,7 @@ use std::{borrow::Cow, ops::Div, time::Instant};
 
 #[derive(Default)]
 pub struct WindowAreaSet {
-    pub background: Rect,
+    pub area: Rect,
     pub tabs: Rect,
     pub view: Rect,
     pub status_bar: Rect,
@@ -119,12 +119,12 @@ impl WindowRenderState {
         Constraint::Ratio(percentage, Self::MAX_PERCENTAGE.into())
     }
 
-    fn get_window_area_set(&self, config: &Config, background: Rect) -> WindowAreaSet {
+    fn get_window_area_set(&self, config: &Config, area: Rect) -> WindowAreaSet {
         let [non_status_bar_area, status_bar] = [
             Constraint::Fill(u16::ONE),
             Constraint::Length(self.show_status_bar.into()),
         ]
-        .layout_areas(Direction::Vertical, background);
+        .layout_areas(Direction::Vertical, area);
         let tabs_width = self.get_tabs_width(config, non_status_bar_area);
         let [tabs, view] = [Constraint::Length(tabs_width), Constraint::Fill(u16::ONE)]
             .layout_areas(Direction::Horizontal, non_status_bar_area);
@@ -133,10 +133,10 @@ impl WindowRenderState {
             .if_else(config.theme.logs_view_percentage, u8::ZERO)
             .pipe_into(Self::as_ratio)
             .repeated();
-        let logs = background.centered(logs_horizontal_constraint, logs_vertical_constraint);
+        let logs = area.centered(logs_horizontal_constraint, logs_vertical_constraint);
 
         WindowAreaSet {
-            background,
+            area,
             tabs,
             view,
             status_bar,
@@ -169,13 +169,20 @@ impl WindowRenderState {
         ViewAreaSet { gutter, buffer }
     }
 
+    pub fn get_buffer_area(&self, config: &Config, view: &View, area: Rect) -> Rect {
+        let window_area_set = self.get_window_area_set(config, area);
+        let view_area_set = self.get_view_area_set(config, view, window_area_set.view);
+
+        view_area_set.buffer
+    }
+
     fn draw_color_spec(color_spec: ColorSpec, frame: &mut Frame, area: Rect) {
         Clear.render_to(frame, area);
         Paragraph::default().set_style(color_spec).render_to(frame, area);
     }
 
     fn draw_window(&self, config: &Config, tabs_view_state: &mut TabsViewState, frame: &mut Frame) -> Option<Instant> {
-        Self::draw_color_spec(config.color_scheme.main, frame, self.latest_window_area_set.background);
+        Self::draw_color_spec(config.color_scheme.main, frame, self.latest_window_area_set.area);
 
         let tabs_view_scroll_bar_hide_time = tabs_view_state
             .get_tabs_view(config)

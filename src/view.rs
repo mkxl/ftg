@@ -1,5 +1,4 @@
 use crate::{buffer::Buffer, config::Config, region::Region, selection::Selection, view_state::ViewState};
-use crossterm::event::MouseEvent;
 use derive_more::Constructor;
 use mkutils::{Interval, PointIsize, PointUsize, Rope, ScrollView, ScrollViewState, Utils};
 use num::traits::{ConstOne, ConstZero};
@@ -19,8 +18,6 @@ pub struct View<'a> {
 }
 
 impl<'a> View<'a> {
-    const SCROLL_COUNT: PointUsize = PointUsize::new(usize::ONE, usize::ONE);
-
     pub const fn buffer(&self) -> &Buffer {
         self.buffer
     }
@@ -118,11 +115,6 @@ impl<'a> View<'a> {
         {
             scroll_view_state.reset_latest_scroll_time();
         }
-    }
-
-    pub fn on_mouse_event(&mut self, mouse_event: MouseEvent) {
-        self.scroll_view_state_mut()
-            .on_scroll(mouse_event.kind, Self::SCROLL_COUNT);
     }
 }
 
