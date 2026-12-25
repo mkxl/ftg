@@ -25,7 +25,7 @@ impl ViewStateSet {
         let view_state = view_states.active_mut();
         let buffer = buffer_map.get_mut(&view_state.buffer_id()).check_present()?;
 
-        // NOTE: the below is outdated due to [horizontal-scroll-4fe917]
+        // NOTE: the below comment is outdated due to [horizontal-scroll-4fe917]
         // - NOTE-7d8ab9: see [latest-content-size-abb4a0]
         // - view_state
         // - .scroll_view_state_mut()

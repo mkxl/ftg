@@ -1,5 +1,5 @@
 use crate::{
-    buffer_map::BufferMap, command::Command, config::Config, tabs_view_state::TabsViewState,
+    buffer_map::BufferMap, command::Command, config::Config, tabs_view_state::TabsViewState, view::View,
     window_render_state::WindowRenderState,
 };
 use anyhow::Error as AnyhowError;
@@ -7,22 +7,16 @@ use camino::Utf8PathBuf;
 use crossterm::event::{Event as CrosstermEvent, KeyCode, KeyEvent, MouseEvent};
 use derive_more::Constructor;
 use futures::SinkExt;
-use mkutils::{KeyMap, KeyMapState, Output, PointU16, ScrollView, Socket, Terminal, Utils};
+use mkutils::{Direction, KeyMap, KeyMapState, Output, PointU16, ScrollView, Socket, Terminal, Utils};
 #[cfg(test)]
 use std::time::Instant;
 use std::{io::Error as IoError, ops::BitOrAssign};
 use ulid::Ulid;
 
-macro_rules! execute {
-    ($self:expr, $buffer_map:expr, $config:expr, $($expr:tt)*) => {
-        $self
-            .tabs_view_state
-            .active_view_mut($buffer_map, $config)?
-            .as_mut()
-            .map(|view| view.$($expr)*)
-            .unit()
-            .output_ok()
-    };
+#[derive(Clone, Copy)]
+enum ViewAction<'a> {
+    Update(fn(&mut View<'a>)),
+    Scroll(Direction, usize),
 }
 
 #[derive(Constructor)]
@@ -53,6 +47,7 @@ pub struct Window {
 impl Window {
     const FORCE_TERMINAL_FULL_REDRAWS: bool = false;
     const INITIAL_SHOULD_BE_REDRAWN: bool = true;
+    const MOUSE_EVENT_SCROLL_COUNT: usize = 1;
 
     pub fn new(socket: Socket, screen_size: PointU16, key_map: &KeyMap<Command>) -> Result<Self, IoError> {
         let window_id = Ulid::new();
@@ -113,6 +108,33 @@ impl Window {
         ().ok()
     }
 
+    fn on_view_action<'a>(
+        &'a mut self,
+        config: &'a Config,
+        buffer_map: &'a mut BufferMap,
+        view_action: ViewAction<'a>,
+    ) -> Result<(), AnyhowError> {
+        let Some(mut view) = self.tabs_view_state.active_view_mut(buffer_map, config)? else { return ().ok() };
+
+        match view_action {
+            ViewAction::Update(update_view) => update_view(view.ref_mut()),
+            ViewAction::Scroll(direction, scroll_count) => {
+                let terminal_size = self.pending_terminal_size.unwrap_or(self.terminal_size);
+                let buffer_area = self
+                    .window_render_state
+                    .get_buffer_area(config, &view, terminal_size.ratatui_rect());
+
+                view.update_scroll_view_state(buffer_area);
+                view.scroll_view_state_mut().scroll(direction, scroll_count);
+            }
+        }
+
+        // NOTE: can't use [self.mark_should_be_redrawn()] due to borrow issues
+        self.should_be_redrawn.set_true();
+
+        ().ok()
+    }
+
     #[expect(clippy::unused_async)]
     async fn on_command(
         &mut self,
@@ -124,32 +146,26 @@ impl Window {
         should_redraw_all_windows.bitor_assign(command.is_delete());
         self.mark_should_be_redrawn();
 
-        match command {
-            Command::Quit => Output::EndOk,
-            Command::MoveBackward => execute!(self, buffer_map, config, move_backward()),
-            Command::MoveForward => execute!(self, buffer_map, config, move_forward()),
-            Command::MoveUp => execute!(self, buffer_map, config, move_up()),
-            Command::MoveDown => execute!(self, buffer_map, config, move_down()),
-            Command::ScrollRight(count) => {
-                execute!(self, buffer_map, config, scroll_view_state_mut().scroll_right(count))
-            }
-            Command::ScrollLeft(count) => {
-                execute!(self, buffer_map, config, scroll_view_state_mut().scroll_left(count))
-            }
-            Command::ScrollUp(count) => {
-                execute!(self, buffer_map, config, scroll_view_state_mut().scroll_up(count))
-            }
-            Command::ScrollDown(count) => {
-                execute!(self, buffer_map, config, scroll_view_state_mut().scroll_down(count))
-            }
-            Command::Delete => execute!(self, buffer_map, config, delete()),
-            Command::ToggleStatusBar => self.window_render_state.toggle_status_bar().output_ok(),
-            Command::ToggleGutter => self.window_render_state.toggle_gutter().output_ok(),
-            Command::ToggleTabs => self.window_render_state.toggle_tabs().output_ok(),
-            Command::ToggleLogs => self.window_render_state.toggle_logs().output_ok(),
-            Command::NextTab => self.tabs_view_state.cycle_next().output_ok(),
-            Command::PrevTab => self.tabs_view_state.cycle_prev().output_ok(),
-        }
+        let view_action = match command {
+            Command::Quit => return Output::EndOk,
+            Command::MoveBackward => ViewAction::Update(View::move_backward),
+            Command::MoveForward => ViewAction::Update(View::move_forward),
+            Command::MoveUp => ViewAction::Update(View::move_up),
+            Command::MoveDown => ViewAction::Update(View::move_down),
+            Command::Delete => ViewAction::Update(View::delete),
+            Command::ScrollRight(count) => ViewAction::Scroll(Direction::Right, count),
+            Command::ScrollLeft(count) => ViewAction::Scroll(Direction::Left, count),
+            Command::ScrollUp(count) => ViewAction::Scroll(Direction::Up, count),
+            Command::ScrollDown(count) => ViewAction::Scroll(Direction::Down, count),
+            Command::ToggleStatusBar => return self.window_render_state.toggle_status_bar().output_ok(),
+            Command::ToggleGutter => return self.window_render_state.toggle_gutter().output_ok(),
+            Command::ToggleTabs => return self.window_render_state.toggle_tabs().output_ok(),
+            Command::ToggleLogs => return self.window_render_state.toggle_logs().output_ok(),
+            Command::NextTab => return self.tabs_view_state.cycle_next().output_ok(),
+            Command::PrevTab => return self.tabs_view_state.cycle_prev().output_ok(),
+        };
+
+        self.on_view_action(config, buffer_map, view_action).into()
     }
 
     fn on_input(
@@ -194,24 +210,17 @@ impl Window {
         buffer_map: &mut BufferMap,
         config: &Config,
     ) -> Result<(), AnyhowError> {
-        if !mouse_event.kind.is_scroll() {
-            return ().ok();
-        }
-
+        let Some(direction) = Direction::from_mouse_event_kind(mouse_event.kind) else { return ().ok() };
         let position = (mouse_event.column, mouse_event.row).into();
         let latest_window_area_set = self.window_render_state.latest_window_area_set();
 
         if latest_window_area_set.tabs.contains(position) {
-            self.tabs_view_state
-                .get_tabs_view(config)
-                .on_mouse_event(mouse_event)
-                .with(true);
+            self.tabs_view_state.get_tabs_view(config).scroll(direction);
             self.mark_should_be_redrawn();
-        } else if latest_window_area_set.view.contains(position)
-            && let Some(mut active_view) = self.tabs_view_state.active_view_mut(buffer_map, config)?
-        {
-            active_view.on_mouse_event(mouse_event);
-            self.mark_should_be_redrawn();
+        } else if latest_window_area_set.view.contains(position) {
+            let view_action = ViewAction::Scroll(direction, Self::MOUSE_EVENT_SCROLL_COUNT);
+
+            self.on_view_action(config, buffer_map, view_action)?;
         }
 
         ().ok()
@@ -289,6 +298,11 @@ impl Window {
             .await;
 
         WindowOutput::new(self.window_id, unit_output, should_redraw_all_windows)
+    }
+
+    #[cfg(test)]
+    pub const fn tabs_view_state(&self) -> &TabsViewState {
+        &self.tabs_view_state
     }
 
     #[cfg(test)]

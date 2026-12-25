@@ -1,6 +1,5 @@
 use crate::{config::Config, tabs_view_state::TabsViewState, ui::Ui, view_state::ViewState};
-use crossterm::event::MouseEvent;
-use mkutils::{PointI16, PointUsize, ScrollView, ScrollViewState, Utils};
+use mkutils::{Direction, PointI16, PointUsize, ScrollView, ScrollViewState, Utils};
 use num::traits::ConstOne;
 use ratatui::{
     Frame,
@@ -16,7 +15,7 @@ pub struct TabsView<'a> {
 impl<'a> TabsView<'a> {
     const TABS_RESIZE_DELTA: PointI16 = PointI16::new(-i16::ONE, -i16::ONE);
     const TAB_HEIGHT: u16 = 4;
-    const SCROLL_COUNT: PointUsize = PointUsize::new(usize::ONE, Self::TAB_HEIGHT as usize);
+    const SCROLL_VECTOR: PointUsize = PointUsize::new(usize::ONE, Self::TAB_HEIGHT as usize);
 
     pub fn new(config: &'a Config, tabs_view_state: &'a mut TabsViewState) -> Self {
         let mut tabs_view = Self {
@@ -51,9 +50,9 @@ impl<'a> TabsView<'a> {
         self.scroll_view_state_mut().set_latest_content_size(content_size);
     }
 
-    pub fn on_mouse_event(&mut self, mouse_event: MouseEvent) {
+    pub fn scroll(&mut self, direction: Direction) {
         self.scroll_view_state_mut()
-            .on_scroll(mouse_event.kind, Self::SCROLL_COUNT);
+            .scroll_along_axis(direction, Self::SCROLL_VECTOR);
     }
 }
 
